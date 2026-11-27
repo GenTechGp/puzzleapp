@@ -180,6 +180,24 @@ test_that("parse_filter_table: f1.tsv parses SV filters correctly", {
   expect_true("Mendeliome" %in% sv$panelapp_filter)
 })
 
+test_that("parse_filter_table: SV gnomAD key only sets svlog_gnomad_af (BUG-02)", {
+  dt <- data.table::data.table(
+    V1 = c("SV_SVlog_gnomAD_AF", "SNV_gnomADv4_AF"),
+    V2 = c("0.001", "0.01")
+  )
+  result <- puzzlecore_parse_filter_table(dt)
+  sv <- result$sv_filters
+
+  expect_null(sv$af_value)
+  expect_equal(sv$svlog_gnomad_af, 0.001)
+  expect_equal(result$snv_filters$af_value, 0.01)
+
+  # SV tables have no AF column; quality_filters() must not reference one
+  sv_data <- data.table::data.table(CHROM = "chr1", POS = 1L, GQ_1 = 30, VAF_1 = 0.5)
+  cond <- puzzleapp:::quality_filters(sv, sv_data, pedigree = NULL)
+  expect_false(grepl("\\bAF\\b", cond))
+})
+
 test_that("parse_filter_table: f2.tsv - blank numerics return NULL", {
   f2_path <- testthat::test_path("../filters/f2.tsv")
   skip_if_not(file.exists(f2_path), "f2.tsv not found")

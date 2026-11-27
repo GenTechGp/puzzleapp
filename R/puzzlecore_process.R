@@ -770,7 +770,8 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
     
     genotype_quality_value   = as_num_any(c("SV_Genotype quality", "SV_Genotype_quality")),
     allele_balance_value     = as_num_any(c("SV_Allele balance", "SV_Allele_balance")),
-    af_value                 = as_num("SV_SVlog_gnomAD_AF"),
+    # No af_value for SVs: SV tables have no AF column, so SV gnomAD frequency
+    # is filtered only via svlog_gnomad_af (SVlog) below.
     min_read_depth           = as_num("SV_Min_read_depth"),
     
     # ------------------------------------------------------------------
