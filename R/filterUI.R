@@ -217,7 +217,7 @@ PopulationUI_1 <- function(ns) {
     0.001, 0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.1, 1
   )
   tagList(
-    selectInput(ns("sv_af"), "gnomADv4 AF:", choices = filter_freqs, selected = 1, selectize = FALSE),
+    selectInput(ns("sv_af"), "gnomAD-SV AF:", choices = filter_freqs, selected = 1, selectize = FALSE),
     strong("ONT 1000 Genomes"),
     h5("Max carriers (HOM + HET)"),
     numericInput(ns("sv_max_carriers_1000"), label = span("ONT 1000 Genomes max carriers (HOM + HET)", class = "sr-only"), value = NULL, min = 0, step = 1),

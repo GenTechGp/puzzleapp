@@ -114,7 +114,7 @@ capture_filters <- function(input, phenos, samples, flag_save_samples=FALSE, fla
     "SV_type" = if (!is.null(input$sv_features_checkboxes)) paste(input$sv_features_checkboxes, collapse = ";") else "",
     "Min_SV_Length" = input$min_svlen,
     "Max_SV_Length" = input$max_svlen,
-    "gnomADv4_AF" = input$sv_af,
+    "SVlog_gnomAD_AF" = input$sv_af,
     "Affected_only" = input$sv_affected_switch,
     "Allele_balance" = input$sv_allele_balance,
     "Genotype_quality" = input$sv_genotype_quality,
@@ -231,6 +231,9 @@ update_filters_params <- function(search_params, session) {
     ),
     "gnomADv4_AF" = list(
       snv = list(func = updateSelectInput, id = "af", selected = TRUE, as_numeric = FALSE),
+      sv  = list(func = updateSelectInput, id = "sv_af", selected = TRUE, as_numeric = FALSE)  # deprecated SV key
+    ),
+    "SVlog_gnomAD_AF" = list(
       sv  = list(func = updateSelectInput, id = "sv_af", selected = TRUE, as_numeric = FALSE)
     ),
     "Use_AF" = list(

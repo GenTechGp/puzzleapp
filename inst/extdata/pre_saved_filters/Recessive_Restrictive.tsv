@@ -9,7 +9,7 @@ SNV_Genotype quality	20
 SNV_Allele balance	0.20
 SV_Inheritance	Homozygous Recessive
 SV_Annotation	Stop gained;Start lost;Stop lost;Splice variant;Frameshift variant;Missense variant;In-frame variant
-SV_gnomADv4 AF	0.01
+SV_SVlog_gnomAD_AF	0.01
 SV_Affected only	TRUE
 SV_Genotype quality	20
 SV_Allele balance	0.20

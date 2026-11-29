@@ -24,7 +24,7 @@ SNV_PolyPhen	No	PolyPhen-2 prediction		Possibly damaging
 SNV_Use_AF	No	Use SNV_gnomADv4_AF for clinvar and spliceAI override filters	FALSE	TRUE
 SV_Consequence	No	VEP impact		HIGH; MODIFIER
 SV_Annotation	No	VEP term		incomplete_terminal_codon_variant;start_retained_variant
-SV_gnomADv4_AF	No	Maximum allowed gnomAD v4 allele frequency for SVs derived from SVlog.	1	0.02
+SV_SVlog_gnomAD_AF	No	Maximum allowed gnomAD-SV allele frequency for SVs, from SVlog. Deprecated aliases SV_gnomADv4_AF and 'SV_gnomADv4 AF' are still read, with a warning.	1	0.02
 SV_Affected_only	No	Only apply quality filters for SVs present in affected individuals	FALSE	TRUE
 SV_Genotype_quality	No	Minimum genotype quality (GQ) threshold for SVs	0	57
 SV_Allele_balance	No	Minimum allele balance required for heterozygous SVs	0	0.24

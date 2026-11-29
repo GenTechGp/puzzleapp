@@ -620,6 +620,32 @@ puzzlecore_compute_allele_table <- function(pedigree, inher) {
   res
 }
 
+# Renamed filter-table keys: current key -> old keys that are still accepted.
+# Add a row here when a key is renamed; the parser only ever reads current keys.
+DEPRECATED_FILTER_KEYS <- list(
+  SV_SVlog_gnomAD_AF = c("SV_gnomADv4_AF", "SV_gnomADv4 AF")
+)
+
+# Rewrite deprecated keys in a filter table (columns key/value) to their
+# current names, warning once per old key found. If the current key is also
+# present, it wins and the old row is dropped.
+resolve_deprecated_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KEYS) {
+  for (current in names(deprecated)) {
+    for (old in deprecated[[current]]) {
+      old_rows <- which(dt$key == old)
+      if (length(old_rows) == 0) next
+      if (current %in% dt$key) {
+        warning(sprintf("Filter key '%s' is deprecated and was ignored; '%s' is already set.", old, current), call. = FALSE)
+        dt <- dt[-old_rows]
+      } else {
+        warning(sprintf("Filter key '%s' is deprecated; rename it to '%s'.", old, current), call. = FALSE)
+        dt[old_rows, key := current]
+      }
+    }
+  }
+  dt
+}
+
 #' Parse Filter Table
 #' This function parses a filter table from a given file path and extracts SNV and SV filters.
 #' @param path The path to the filter table file or a data.table object.
@@ -643,6 +669,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
   data.table::setnames(dt, c("key", "value"))
   dt[, key := trimws(key)]
   dt[, value := trimws(value)]
+  dt <- resolve_deprecated_filter_keys(dt)
 
   # Map consequence labels to VEP terms, reusing the same helper the Shiny path
   # uses. It no-ops unless every label is recognised, so already-mapped tables

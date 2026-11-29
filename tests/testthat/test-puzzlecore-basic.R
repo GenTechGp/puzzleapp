@@ -149,7 +149,8 @@ test_that("parse_filter_table: f1.tsv parses SNV annotations correctly", {
   f1_path <- testthat::test_path("../filters/f1.tsv")
   skip_if_not(file.exists(f1_path), "f1.tsv not found")
 
-  result <- puzzlecore_parse_filter_table(f1_path)
+  # f1.tsv uses the deprecated "SV_gnomADv4 AF" key
+  expect_warning(result <- puzzlecore_parse_filter_table(f1_path), "deprecated")
 
   expect_named(result, c("snv_filters", "sv_filters"))
 
@@ -170,11 +171,13 @@ test_that("parse_filter_table: f1.tsv parses SV filters correctly", {
   f1_path <- testthat::test_path("../filters/f1.tsv")
   skip_if_not(file.exists(f1_path), "f1.tsv not found")
 
-  result <- puzzlecore_parse_filter_table(f1_path)
+  # f1.tsv uses the deprecated "SV_gnomADv4 AF" key
+  expect_warning(result <- puzzlecore_parse_filter_table(f1_path), "deprecated")
   sv <- result$sv_filters
 
   expect_true(sv$affected_only)
   expect_null(sv$af_value)
+  expect_equal(sv$svlog_gnomad_af, 0.001)
   expect_equal(sv$genotype_quality_value, 20)
   expect_equal(sv$inheritance_filter, "Dominant/De Novo")
   expect_true("Mendeliome" %in% sv$panelapp_filter)
@@ -198,11 +201,45 @@ test_that("parse_filter_table: SV gnomAD key only sets svlog_gnomad_af (BUG-02)"
   expect_false(grepl("\\bAF\\b", cond))
 })
 
+test_that("parse_filter_table: deprecated SV gnomAD keys are read with a warning (BUG-05)", {
+  for (old in c("SV_gnomADv4_AF", "SV_gnomADv4 AF")) {
+    dt <- data.table::data.table(V1 = old, V2 = "0.01")
+    expect_warning(
+      result <- puzzlecore_parse_filter_table(dt),
+      sprintf("'%s' is deprecated; rename it to 'SV_SVlog_gnomAD_AF'", old),
+      fixed = TRUE
+    )
+    expect_equal(result$sv_filters$svlog_gnomad_af, 0.01)
+  }
+
+  # current key: no warning
+  dt <- data.table::data.table(V1 = "SV_SVlog_gnomAD_AF", V2 = "0.01")
+  expect_no_warning(result <- puzzlecore_parse_filter_table(dt))
+  expect_equal(result$sv_filters$svlog_gnomad_af, 0.01)
+
+  # current key wins over a deprecated one
+  dt <- data.table::data.table(V1 = c("SV_gnomADv4_AF", "SV_SVlog_gnomAD_AF"), V2 = c("0.05", "0.001"))
+  expect_warning(result <- puzzlecore_parse_filter_table(dt), "ignored", fixed = TRUE)
+  expect_equal(result$sv_filters$svlog_gnomad_af, 0.001)
+})
+
+test_that("shipped pre-saved filters use no deprecated keys", {
+  files <- list.files(system.file("extdata", "pre_saved_filters", package = "puzzleapp"),
+                      pattern = "\\.tsv$", full.names = TRUE)
+  expect_gt(length(files), 0)
+  old_keys <- unlist(puzzleapp:::DEPRECATED_FILTER_KEYS)
+  for (f in files) {
+    keys <- trimws(data.table::fread(f, header = FALSE, sep = "\t")[[1]])
+    expect_false(any(keys %in% old_keys), info = basename(f))
+  }
+})
+
 test_that("parse_filter_table: f2.tsv - blank numerics return NULL", {
   f2_path <- testthat::test_path("../filters/f2.tsv")
   skip_if_not(file.exists(f2_path), "f2.tsv not found")
 
-  result <- puzzlecore_parse_filter_table(f2_path)
+  # f2.tsv uses the deprecated "SV_gnomADv4 AF" key
+  expect_warning(result <- puzzlecore_parse_filter_table(f2_path), "deprecated")
   snv <- result$snv_filters
 
   # f2 has blank SpliceAI, REVEL, AlphaMissense, gnomADv4 AF
