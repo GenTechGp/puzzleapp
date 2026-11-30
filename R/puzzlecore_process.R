@@ -626,10 +626,24 @@ DEPRECATED_FILTER_KEYS <- list(
   SV_SVlog_gnomAD_AF = c("SV_gnomADv4_AF", "SV_gnomADv4 AF")
 )
 
+# Retired filter-table keys: key -> why it has no effect. Dropped with a warning.
+RETIRED_FILTER_KEYS <- c(
+  SV_Inheritance = "SVs use the shared 'Inheritance' key"
+)
+
+# Keys that may appear in filter tables but are not filters: file metadata and
+# GUI-only shortcuts (*_Consequence ticks the *_Annotation boxes, which hold
+# the actual selection). The parser skips them without warning.
+NON_FILTER_KEYS <- c("Label", "PreSaved_Filter", "SNV_Consequence", "SV_Consequence")
+
 # Rewrite deprecated keys in a filter table (columns key/value) to their
-# current names, warning once per old key found. If the current key is also
-# present, it wins and the old row is dropped.
-resolve_deprecated_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KEYS) {
+# current names and drop retired keys, warning once per key found. If the
+# current key is also present, it wins and the old row is dropped.
+resolve_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KEYS, retired = RETIRED_FILTER_KEYS) {
+  for (old in intersect(names(retired), dt$key)) {
+    warning(sprintf("Filter key '%s' has no effect and was ignored; %s.", old, retired[[old]]), call. = FALSE)
+    dt <- dt[key != old]
+  }
   for (current in names(deprecated)) {
     for (old in deprecated[[current]]) {
       old_rows <- which(dt$key == old)
@@ -644,6 +658,17 @@ resolve_deprecated_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KE
     }
   }
   dt
+}
+
+# Warn about filter-table keys the parser never looked up (typos, unsupported
+# keys), so they are not silently ignored.
+warn_unread_filter_keys <- function(keys, read_keys, non_filter = NON_FILTER_KEYS) {
+  unread <- setdiff(unique(keys[!is.na(keys) & nzchar(keys)]), c(read_keys, non_filter))
+  if (length(unread) > 0) {
+    warning(sprintf("Filter key(s) not recognised and ignored: %s.",
+                    paste0("'", unread, "'", collapse = ", ")), call. = FALSE)
+  }
+  invisible(unread)
 }
 
 #' Parse Filter Table
@@ -669,7 +694,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
   data.table::setnames(dt, c("key", "value"))
   dt[, key := trimws(key)]
   dt[, value := trimws(value)]
-  dt <- resolve_deprecated_filter_keys(dt)
+  dt <- resolve_filter_keys(dt)
 
   # Map consequence labels to VEP terms, reusing the same helper the Shiny path
   # uses. It no-ops unless every label is recognised, so already-mapped tables
@@ -682,8 +707,11 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
     )
     dt[, value := mapped$Value]
   }
-  # helpers
+  # helpers; every key looked up is recorded so unread keys can be reported
+  read_keys <- character(0)
+  mark_read <- function(keys) read_keys <<- union(read_keys, keys)
   get_first <- function(k) {
+    mark_read(k)
     v <- dt[key == k, value]
     if (length(v) == 0) return(NULL)
     v[1]
@@ -716,6 +744,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
   }
 
   as_num_any <- function(keys) {
+    mark_read(keys)
     for (k in keys) {
       v <- as_num(k)
       if (!is.null(v)) return(v)
@@ -724,6 +753,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
   }
 
   as_vec_any <- function(keys) {
+    mark_read(keys)
     for (k in keys) {
       v <- as_vec(k)
       if (length(v) > 0) return(v)
@@ -732,6 +762,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
   }
 
   as_scalar_str_any <- function(keys) {
+    mark_read(keys)
     for (k in keys) {
       v <- as_scalar_str(k)
       if (nzchar(v)) return(v)
@@ -740,6 +771,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
   }
 
   as_bool_any <- function(keys, default = FALSE) {
+    mark_read(keys)
     for (k in keys) {
       v <- get_first(k)
       if (!is.null(v) && nzchar(v)) {
@@ -764,6 +796,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
     # Numerics -> NULL when blank
     af_value               = as_num_any(c("SNV_gnomADv4 AF", "SNV_gnomADv4_AF")),
     revel_value            = as_num("SNV_REVEL"),
+    alpha_missense_value   = as_num("SNV_AlphaMissense"),
     spliceai_filter        = as_num_any(c("SNV_SpliceAI score", "SNV_SpliceAI_score")),
     genotype_quality_value = as_num_any(c("SNV_Genotype quality", "SNV_Genotype_quality")),
     allele_balance_value   = as_num_any(c("SNV_Allele balance", "SNV_Allele_balance")),
@@ -777,6 +810,7 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
 
     # Booleans
     treat_negative              = as_bool("Treat_Negative", FALSE),
+    use_af                     = as_bool("SNV_Use_AF", FALSE),
     affected_only              = as_bool_any(c("SNV_Affected only", "SNV_Affected_only"), FALSE),
     inheritance_panelapp_gene  = as_bool("Inheritance_PanelApp_Gene", FALSE)
   )
@@ -851,6 +885,8 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
     inheritance_panelapp_gene = as_bool("Inheritance_PanelApp_Gene", FALSE)
   )
   
+  warn_unread_filter_keys(dt$key, read_keys)
+
   # Debug print (optional)
   # print(snv_filters)
   # print(sv_filters)

@@ -160,3 +160,41 @@ test_that("mixed-case PanelApp and custom genes select their variants", {
   kept[genes, on = "GENE_SYMBOL", PANEL_APP := i.PANEL_APP]
   expect_identical(kept[GENE_SYMBOL == "C17orf80", PANEL_APP], "CUSTOM")
 })
+
+# =============================================================================
+# SNV_AlphaMissense and SNV_Use_AF reach filter_dataset() (BUG-09)
+# =============================================================================
+
+bug09_snvs <- function() {
+  data.table(
+    ID = paste0("v", 1:4), CHROM = "chr1", POS = 1:4, GENE_SYMBOL = "G",
+    VEP_CONSEQUENCE = "missense_variant",
+    AF = c(0.001, 0.02, NA, 0.5),
+    am_pathogenicity = c(0.9, 0.1, NA, 0.9),
+    CLINVAR = c("", "Pathogenic", "", ""),
+    Donor_Loss = 0, Donor_Gain = 0, Acceptor_Loss = 0, Acceptor_Gain = 0,
+    REVEL = NA_real_, SIFT = "", PolyPhen = ""
+  )
+}
+
+bug09_filter <- function(keys, values) {
+  f <- puzzlecore_parse_filter_table(data.table(V1 = keys, V2 = values))$snv_filters
+  puzzleapp:::filter_dataset(bug09_snvs(), f, pedigree = list(), allele_tab = NULL,
+                             panel_app_genes = NULL, vep_consequences = NULL,
+                             phenotype_data = NULL)$ID
+}
+
+test_that("SNV_AlphaMissense drops low scores and keeps unscored variants", {
+  expect_identical(bug09_filter("SNV_AlphaMissense", "0.5"), c("v1", "v3", "v4"))
+  expect_identical(bug09_filter("SNV_AlphaMissense", "0"), paste0("v", 1:4))
+})
+
+test_that("SNV_Use_AF sets the ClinVar override AF limit", {
+  keys <- c("SNV_gnomADv4_AF", "SNV_Pathogenicity", "SNV_Use_AF")
+  # v2 (Pathogenic, AF 0.02) fails the 0.01 AF limit but the override keeps it
+  # up to AF 0.05 by default; with Use_AF the override limit is 0.01
+  expect_identical(bug09_filter(keys, c("0.01", "Pathogenic", "FALSE")), "v2")
+  expect_identical(bug09_filter(keys, c("0.01", "Pathogenic", "TRUE")), character(0))
+  # Use_AF without an AF limit falls back to 0.05
+  expect_identical(bug09_filter(c("SNV_Pathogenicity", "SNV_Use_AF"), c("Pathogenic", "TRUE")), "v2")
+})

@@ -389,8 +389,14 @@ filter_dataset <- function(data, filters, pedigree, allele_tab, panel_app_genes,
     if (!is.null(filters$revel_value) && filters$revel_value > 0) {
       filter_expression <- add_filter_condition(filter_expression, sprintf("(is.na(REVEL) | REVEL >= %f)", filters$revel_value))
     }
+    # AlphaMissense threshold (allow NA to pass: only missense variants are scored)
+    if (!is.null(filters$alpha_missense_value) && filters$alpha_missense_value > 0) {
+      filter_expression <- add_filter_condition(filter_expression, sprintf("(is.na(am_pathogenicity) | am_pathogenicity >= %f)", filters$alpha_missense_value))
+    }
 
-    override_threshold <- if (isTRUE(filters$use_af)) filters$af_value else 0.05
+    # ClinVar/SpliceAI overrides keep variants up to this AF: the SNV gnomAD AF
+    # limit when Use_AF is set (and a limit is given), otherwise 0.05
+    override_threshold <- if (isTRUE(filters$use_af) && !is.null(filters$af_value)) filters$af_value else 0.05
 
     # ClinVar override for specific terms
     if (!is.null(filters$clinvar_filter) && length(filters$clinvar_filter) > 0) {

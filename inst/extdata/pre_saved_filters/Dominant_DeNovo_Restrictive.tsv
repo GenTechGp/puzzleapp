@@ -7,7 +7,6 @@ SNV_gnomADv4 AF	0.001
 SNV_Affected only	TRUE
 SNV_Genotype quality	20
 SNV_Allele balance	0.20
-SV_Inheritance	Dominant/De Novo
 SV_Annotation	Stop gained;Start lost;Stop lost;Splice variant;Frameshift variant;Missense variant;In-frame variant
 SV_SVlog_gnomAD_AF	0.001
 SV_Affected only	TRUE

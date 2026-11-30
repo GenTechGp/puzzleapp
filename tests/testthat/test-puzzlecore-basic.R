@@ -223,14 +223,42 @@ test_that("parse_filter_table: deprecated SV gnomAD keys are read with a warning
   expect_equal(result$sv_filters$svlog_gnomad_af, 0.001)
 })
 
-test_that("shipped pre-saved filters use no deprecated keys", {
+test_that("parse_filter_table: SNV_AlphaMissense and SNV_Use_AF are parsed (BUG-09)", {
+  dt <- data.table::data.table(V1 = c("SNV_AlphaMissense", "SNV_Use_AF"), V2 = c("0.5", "TRUE"))
+  snv <- puzzlecore_parse_filter_table(dt)$snv_filters
+  expect_equal(snv$alpha_missense_value, 0.5)
+  expect_true(snv$use_af)
+
+  snv <- puzzlecore_parse_filter_table(data.table::data.table(V1 = "SNV_REVEL", V2 = "0"))$snv_filters
+  expect_null(snv$alpha_missense_value)
+  expect_false(snv$use_af)
+})
+
+test_that("parse_filter_table: retired keys are dropped with a warning (BUG-09)", {
+  dt <- data.table::data.table(V1 = c("Inheritance", "SV_Inheritance"), V2 = c("Dominant/De Novo", "Homozygous Recessive"))
+  expect_warning(result <- puzzlecore_parse_filter_table(dt), "'SV_Inheritance' has no effect", fixed = TRUE)
+  expect_equal(result$sv_filters$inheritance_filter, "Dominant/De Novo")
+})
+
+test_that("parse_filter_table: unknown keys warn, non-filter keys do not (BUG-09)", {
+  dt <- data.table::data.table(V1 = c("SNV_Revel", "SV_Foo", "SNV_REVEL"), V2 = c("0.5", "1", "0.2"))
+  expect_warning(result <- puzzlecore_parse_filter_table(dt),
+                 "not recognised and ignored: 'SNV_Revel', 'SV_Foo'", fixed = TRUE)
+  expect_equal(result$snv_filters$revel_value, 0.2)
+
+  dt <- data.table::data.table(
+    V1 = c("Label", "PreSaved_Filter", "SNV_Consequence", "SV_Consequence", "SNV_gnomADv4 AF"),
+    V2 = c("My filter", "Reset_all", "HIGH", "HIGH", "0.01")
+  )
+  expect_no_warning(puzzlecore_parse_filter_table(dt))
+})
+
+test_that("shipped pre-saved filters parse without key warnings", {
   files <- list.files(system.file("extdata", "pre_saved_filters", package = "puzzleapp"),
                       pattern = "\\.tsv$", full.names = TRUE)
   expect_gt(length(files), 0)
-  old_keys <- unlist(puzzleapp:::DEPRECATED_FILTER_KEYS)
   for (f in files) {
-    keys <- trimws(data.table::fread(f, header = FALSE, sep = "\t")[[1]])
-    expect_false(any(keys %in% old_keys), info = basename(f))
+    expect_no_warning(puzzlecore_parse_filter_table(f))
   }
 })
 

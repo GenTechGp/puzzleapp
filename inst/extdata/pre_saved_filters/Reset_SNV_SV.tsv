@@ -13,7 +13,6 @@ SNV_AlphaMissense	0
 SNV_SIFT	
 SNV_PolyPhen	
 SNV_Use_AF	FALSE
-SV_Inheritance	
 SV_Annotation	
 SV_SVlog_gnomAD_AF	1
 SV_Affected only	
