@@ -40,16 +40,20 @@ read_search_files <- function(directory, flag_all=TRUE, vep_consequences = NULL)
   search_data <- list()
   # Iterate over each file
   for (file in files) {
-    # Read the file into a dataframe
-    df <- read.delim(file, header = FALSE, col.names = c("Key", "Value"), sep = "\t", quote = "", stringsAsFactors = FALSE)
-    df <- check_for_vep_consequences(file, df, vep_consequences)
-    # Convert the data to a named list
-    file_data <- setNames(as.list(df$Value), df$Key)
     # Extract the name of the file without extension to use as label
     label <- tools::file_path_sans_ext(basename(file))
-    search_data[[label]] <- file_data
+    search_data[[label]] <- read_filter_file(file, vep_consequences)
   }
   return(search_data)
+}
+
+# Read a Key<TAB>Value filter file (pre-saved filter or session filters.tsv)
+# into a named list, mapping SNV/SV_Annotation labels to VEP terms so they
+# match the GUI's consequence checkboxes.
+read_filter_file <- function(path, vep_consequences = NULL) {
+  df <- read.delim(path, header = FALSE, col.names = c("Key", "Value"), sep = "\t", quote = "", stringsAsFactors = FALSE)
+  df <- check_for_vep_consequences(path, df, vep_consequences)
+  setNames(as.list(df$Value), df$Key)
 }
 
 list_files <- function(dir) {
@@ -567,7 +571,7 @@ update_flagged_rows <- function(original_dt, flagged_rows_file) {
   return(original_dt)
 }
 
-load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_data) {
+load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_data, vep_consequences = NULL) {
   session_to_load <- sprintf("%s/%s", sessions_dir, session_name)
   log_info(sprintf("[filtServer] Loading session: %s", session_to_load))
   if (! dir.exists(session_to_load)) {
@@ -579,8 +583,7 @@ load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
     showNotification("filters.tsv file does not exist in session directory", type = "error")
     return(NULL)
   }
-  filters_df <- read.delim(filters_file, header = FALSE, col.names = c("Key", "Value"), sep = "\t", quote = "", stringsAsFactors = FALSE)
-  filters_df <- setNames(as.list(filters_df$Value), filters_df$Key)
+  filters_df <- read_filter_file(filters_file, vep_consequences)
 
   snv_flagged_rows_file <- file.path(session_to_load, "flagged_rows_snvs_data.tsv")
   if (file.exists(snv_flagged_rows_file)) {

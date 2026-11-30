@@ -68,7 +68,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         showNotification("Please select a session to load.", type = "error")
         return()
       }
-      loaded <- load_session_data(input, input$available_sessions, sessions_dir(), snvs_data, svs_data)
+      loaded <- load_session_data(input, input$available_sessions, sessions_dir(), snvs_data, svs_data, vep_consequences = shared_store$vep_consequences)
       if (!is.null(loaded)) {
         reset_params <- filters_state$all[['Reset_all']]
         update_filters_params(reset_params, session)

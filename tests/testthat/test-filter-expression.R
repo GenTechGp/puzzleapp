@@ -198,3 +198,37 @@ test_that("SNV_Use_AF sets the ClinVar override AF limit", {
   # Use_AF without an AF limit falls back to 0.05
   expect_identical(bug09_filter(c("SNV_Pathogenicity", "SNV_Use_AF"), c("Pathogenic", "TRUE")), "v2")
 })
+
+# =============================================================================
+# load_session_data() maps consequence labels like the other loaders (BUG-04)
+# =============================================================================
+
+write_session <- function(rows) {
+  dir <- tempfile("sessions")
+  dir.create(file.path(dir, "s1"), recursive = TRUE)
+  writeLines(paste(names(rows), rows, sep = "\t"), file.path(dir, "s1", "filters.tsv"))
+  dir
+}
+
+test_that("load_session_data maps annotation labels to VEP terms", {
+  skip_if_not(nzchar(vep_path()), "vep table not found")
+  vc <- puzzlecore_load_vep_consequences(vep_path())
+  dir <- write_session(c(Inheritance = "Dominant/De Novo",
+                         SNV_Annotation = "Stop gained;Splice variant",
+                         SV_Annotation = "Stop gained"))
+  loaded <- puzzleapp:::load_session_data(NULL, "s1", dir, NULL, NULL, vep_consequences = vc)
+
+  snv_terms <- strsplit(loaded$filters$SNV_Annotation, ";")[[1]]
+  expect_setequal(snv_terms, vc[consequence %in% c("Stop gained", "Splice variant"), term])
+  expect_true(all(c("stop_gained", "splice_donor_variant") %in% snv_terms))
+  expect_identical(loaded$filters$SV_Annotation, paste(vc[consequence == "Stop gained", term], collapse = ";"))
+  expect_identical(loaded$filters$Inheritance, "Dominant/De Novo")
+})
+
+test_that("load_session_data leaves sessions that store VEP terms unchanged", {
+  skip_if_not(nzchar(vep_path()), "vep table not found")
+  vc <- puzzlecore_load_vep_consequences(vep_path())
+  dir <- write_session(c(SNV_Annotation = "stop_gained;missense_variant"))
+  loaded <- puzzleapp:::load_session_data(NULL, "s1", dir, NULL, NULL, vep_consequences = vc)
+  expect_identical(loaded$filters$SNV_Annotation, "stop_gained;missense_variant")
+})
