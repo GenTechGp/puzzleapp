@@ -92,8 +92,91 @@ test_that("allele_count: Compound Heterozygous affected returns '1'", {
   expect_equal(puzzlecore_allele_count("Compound Heterozygous", "affected", "male"), "1")
 })
 
-test_that("allele_count: X-Linked Recessive affected male returns '1'", {
-  expect_equal(puzzlecore_allele_count("X-Linked Recessive", "affected", "male"), "1")
+test_that("allele_count: X-Linked Recessive affected male returns '1-2' (BUG-03)", {
+  # hemizygous non-PAR chrX is called 1/1 (count 2) by DeepVariant/Clair3
+  expect_equal(puzzlecore_allele_count("X-Linked Recessive", "affected", "male"), "1-2")
+})
+
+test_that("allele_count: X-Linked Recessive unaffected female returns '0-1'", {
+  expect_equal(puzzlecore_allele_count("X-Linked Recessive", "unaffected", "female"), "0-1")
+})
+
+test_that("allele_count: XL affected sample with missing sex stops (BUG-11)", {
+  for (sex in list("na", "NA", "unknown", "", NA, NULL, "other")) {
+    expect_error(
+      puzzlecore_allele_count("X-Linked Recessive", "affected", sex, "S1"),
+      "X-Linked Recessive needs the sex of affected sample S1"
+    )
+  }
+})
+
+test_that("allele_count: XL sex is case-insensitive", {
+  expect_equal(puzzlecore_allele_count("X-Linked Recessive", "affected", "Male"), "1-2")
+  expect_equal(puzzlecore_allele_count("X-Linked Recessive", "affected", " FEMALE "), "2")
+})
+
+test_that("allele_count: XL unaffected sample with missing sex returns '0-1'", {
+  expect_equal(puzzlecore_allele_count("X-Linked Recessive", "unaffected", "na"), "0-1")
+})
+
+test_that("allele_count: missing sex only matters for XL", {
+  expect_equal(puzzlecore_allele_count("Homozygous Recessive", "affected", "na"), "2")
+})
+
+test_that("allele_count: unknown/missing status is unconstrained (BUG-10)", {
+  models <- c("Homozygous Recessive", "Dominant/De Novo", "Compound Heterozygous", "X-Linked Recessive")
+  for (inher in models) {
+    for (status in list("unknown", "NA", "na", "", NA, NULL)) {
+      expect_equal(puzzlecore_allele_count(inher, status, "male"), "")
+      # no sex error for an unknown-status sample in XL
+      expect_equal(puzzlecore_allele_count(inher, status, "na"), "")
+    }
+  }
+})
+
+test_that("compute_allele_table: unknown-status relative unconstrained, error names sample", {
+  ped <- list(
+    list(sample_id = "P", kinship = "proband", status = "affected", sex = "male"),
+    list(sample_id = "M", kinship = "mother", status = "unknown", sex = "female")
+  )
+  expect_equal(puzzlecore_compute_allele_table(ped, "X-Linked Recessive"), list(P = "1-2", M = ""))
+  ped[[1]]$sex <- "unknown"
+  expect_error(puzzlecore_compute_allele_table(ped, "X-Linked Recessive"), "sample P")
+})
+
+test_that("normalise_pedigree_value maps missing/unrecognised values to unknown", {
+  expect_equal(normalise_pedigree_value("Male", v_sexes), "male")
+  expect_equal(normalise_pedigree_value(" affected ", v_statuses), "affected")
+  for (x in list("na", "NA", "", NA, NULL, "other", c("male", "female"))) {
+    expect_equal(normalise_pedigree_value(x, v_sexes), "unknown")
+  }
+})
+
+test_that("sanitise_samples normalises case and missing values", {
+  s <- sanitise_samples(list(list(sample_id = "S1", kinship = "Proband", status = "NA", sex = "na")))
+  expect_equal(s[[1]]$kinship, "proband")
+  expect_equal(s[[1]]$status, "unknown")
+  expect_equal(s[[1]]$sex, "unknown")
+})
+
+test_that("affected_samples_missing_sex lists only affected samples without sex", {
+  samples <- list(
+    list(sample_id = "P", status = "affected", sex = "na"),
+    list(sample_id = "M", status = "unaffected", sex = "unknown"),
+    list(sample_id = "B", status = "affected", sex = "male")
+  )
+  expect_equal(affected_samples_missing_sex(samples), "P")
+})
+
+test_that("PanelApp XL gate: male >= 1, female == 2, missing sex stops", {
+  genes <- data.table::data.table(GENE_SYMBOL = "ABCD1", INHERITANCE = "X-LINKED: hemizygous mutation in males")
+  filters <- list(inheritance_panelapp_gene = TRUE, inheritance_filter = "X-Linked Recessive")
+  ped <- data.table::data.table(sample_id = "P", kinship = "proband", status = "affected", sex = "Male")
+  expect_match(apply_inheritance_panelapp_gene(filters, genes, ped), "alt_allele_count_1 >= 1", fixed = TRUE)
+  ped$sex <- "female"
+  expect_match(apply_inheritance_panelapp_gene(filters, genes, ped), "alt_allele_count_1 == 2", fixed = TRUE)
+  ped$sex <- "na"
+  expect_error(apply_inheritance_panelapp_gene(filters, genes, ped), "sample P")
 })
 
 test_that("allele_count: X-Linked Recessive affected female returns '2'", {
@@ -102,10 +185,6 @@ test_that("allele_count: X-Linked Recessive affected female returns '2'", {
 
 test_that("allele_count: X-Linked Recessive unaffected male returns '0'", {
   expect_equal(puzzlecore_allele_count("X-Linked Recessive", "unaffected", "male"), "0")
-})
-
-test_that("allele_count: status NA returns empty string", {
-  expect_equal(puzzlecore_allele_count("Dominant/De Novo", "NA", "male"), "")
 })
 
 test_that("allele_count: unknown inheritance returns empty string", {

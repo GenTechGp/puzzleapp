@@ -750,26 +750,46 @@ v_kinships <- c("proband", "mother", "father", "sibling", "brother", "sister", "
 v_statuses <- c("affected", "unaffected", "unknown")
 v_sexes    <- c("male", "female", "unknown")
 
+# Lowercase and trim a pedigree value. Missing values (NULL, NA, "", "na")
+# and anything not in `allowed` become "unknown".
+normalise_pedigree_value <- function(x, allowed) {
+  if (is.null(x) || length(x) != 1 || is.na(x)) return("unknown")
+  x <- tolower(trimws(as.character(x)))
+  if (x %in% allowed) x else "unknown"
+}
+
 sanitise_samples <- function(samples) {
+  fields <- list(kinship = v_kinships, status = v_statuses, sex = v_sexes)
   for (i in seq_along(samples)) {
     s <- samples[[i]]
-    # Sanitize kinship
-    if (!is.null(s$kinship) && !(s$kinship %in% v_kinships)) {
-      log_debug(sprintf("Sanitizing kinship for sample %s: %s -> unknown", s$sample_id %||% paste0("index_", i), s$kinship))
-      samples[[i]]$kinship <- "unknown"
-    }
-    # Sanitize status
-    if (!is.null(s$status) && !(s$status %in% v_statuses)) {
-      log_debug(sprintf("Sanitizing status for sample %s: %s -> unknown", s$sample_id %||% paste0("index_", i), s$status))
-      samples[[i]]$status <- "unknown"
-    }
-    # Sanitize sex
-    if (!is.null(s$sex) && !(s$sex %in% v_sexes)) {
-      log_debug(sprintf("Sanitizing sex for sample %s: %s -> unknown", s$sample_id %||% paste0("index_", i), s$sex))
-      samples[[i]]$sex <- "unknown"
+    for (field in names(fields)) {
+      if (is.null(s[[field]])) next
+      clean <- normalise_pedigree_value(s[[field]], fields[[field]])
+      if (!identical(clean, s[[field]])) {
+        log_debug(sprintf("Sanitizing %s for sample %s: %s -> %s", field, s$sample_id %||% paste0("index_", i), s[[field]], clean))
+        samples[[i]][[field]] <- clean
+      }
     }
   }
   samples
+}
+
+# Sample IDs of affected samples whose sex is not male or female.
+affected_samples_missing_sex <- function(samples) {
+  ids <- vapply(samples, function(s) {
+    missing <- normalise_pedigree_value(s$status, v_statuses) == "affected" &&
+      normalise_pedigree_value(s$sex, v_sexes) == "unknown"
+    if (missing) as.character(s$sample_id %||% "<unnamed>") else NA_character_
+  }, character(1))
+  ids[!is.na(ids)]
+}
+
+# Evaluate expr; on error show the message as a Shiny notification and return NULL.
+try_notify <- function(expr) {
+  tryCatch(expr, error = function(e) {
+    shiny::showNotification(conditionMessage(e), type = "error", duration = NULL)
+    NULL
+  })
 }
 
 create_work_dir <- function(work_dir, sticky = TRUE) {

@@ -249,8 +249,12 @@ apply_inheritance_panelapp_gene <- function(filters, genes, pedigree) {
     if (length(x_genes) == 0) return(NULL)
     # check if proband is male or female
     proband <- pedigree[pedigree$kinship == "proband", ]
-    if (proband$sex == "male") {
+    proband_sex <- normalise_pedigree_value(proband$sex, v_sexes)
+    if (proband_sex == "male") {
       return(sprintf("(GENE_SYMBOL %%in%% c('%s') & alt_allele_count_1 >= 1)", paste(escape_expr_value(x_genes), collapse = "','")))
+    }
+    if (proband_sex != "female") {
+      stop(xl_missing_sex_message(proband$sample_id, proband$sex))
     }
     return(sprintf("(GENE_SYMBOL %%in%% c('%s') & alt_allele_count_1 == 2)", paste(escape_expr_value(x_genes), collapse = "','")))
   }

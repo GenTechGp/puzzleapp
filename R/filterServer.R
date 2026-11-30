@@ -146,7 +146,11 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         return(ui)
       } else {
         # Compute allele counts (named list) and convert to data.frame for display
-        counts <- puzzlecore_compute_allele_table(ped, input$inher)
+        counts <- tryCatch(puzzlecore_compute_allele_table(ped, input$inher), error = function(e) e)
+        if (inherits(counts, "error")) {
+          showNotification(conditionMessage(counts), type = "error", duration = NULL)
+          return(tags$p(class = "text-danger", conditionMessage(counts)))
+        }
         if (length(counts) == 0) return(NULL)
         tbl <- data.frame(
           Sample_ID = names(counts),
@@ -178,7 +182,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
       # ped <- convert_samples_to_pedigree(shared_store$samples)
       ped <- shared_store$samples
-      allele_counts <- getAlleleCounts(ped, input)
+      allele_counts <- try_notify(getAlleleCounts(ped, input))
+      if (is.null(allele_counts)) return()
       cat("Allele counts:\n")
       print(allele_counts)
       filter_table <- capture_filters(input, phenos(), ped, flag_save_samples=TRUE, flag_save_hpo_panelapp=TRUE, flag_save_presaved_filter=FALSE)
@@ -190,7 +195,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         allele_count = unlist(allele_counts, use.names = FALSE)
       )
       svlog_db <- shared_store$svlog_db
-      filtered_data <- puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db)
+      filtered_data <- try_notify(puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db))
+      if (is.null(filtered_data)) return()
       shared_store$data_for_data[["SNV"]] <- filtered_data$snv
       shared_store$data_for_data[["SV"]] <- filtered_data$sv
 

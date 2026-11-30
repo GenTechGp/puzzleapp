@@ -204,6 +204,13 @@ home_server <- function(id, shared_store, shared_rx) {
 
       shared_store$samples <- collected$samples
       shared_store$pedigree <- collected$pedigree
+      missing_sex <- affected_samples_missing_sex(collected$samples)
+      if (length(missing_sex) > 0) {
+        shiny::showNotification(
+          sprintf("Affected sample(s) with no sex set: %s.", paste(missing_sex, collapse = ", ")),
+          type = "warning", duration = NULL
+        )
+      }
       shared_store$panel_app_genes <- collected$panel_app_data
       shared_store$phenotype_data <- collected$phenotype_data
       # Informational report only; must never block loading

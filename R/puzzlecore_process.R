@@ -567,31 +567,51 @@ puzzlecore_check_pedigree_sanity <- function(pedigree) {
 #' This function computes the allele count for a given sample based on the inheritance model,
 #' status, and sex.
 #' @param inher The inheritance model (e.g., "Homozygous Recessive", "Dominant/ De Novo", "Compound Heterozygous", "X-Linked Recessive").
-#' @param status The status of the sample ("affected", "unaffected", or "NA").
-#' @param sex The sex of the sample ("male" or "female").
+#' @param status The status of the sample ("affected" or "unaffected"). Any other
+#'   value (unknown, NA, blank) leaves the sample unconstrained ("").
+#' @param sex The sex of the sample ("male" or "female"). X-Linked Recessive
+#'   stops with an error if an affected sample has any other sex.
+#' @param sample_id Optional sample ID, used in error messages.
 #' @return A string representing the allele count for the sample.
 #' @examples
 #' puzzlecore_allele_count("Homozygous Recessive", "affected", "male") # returns "2"
 #' puzzlecore_allele_count("Dominant/ De Novo", "unaffected", "female") # returns "0"
 #' @export
-puzzlecore_allele_count <- function(inher, status, sex) {
-  if (status == "NA") return("")  # special case
+puzzlecore_allele_count <- function(inher, status, sex, sample_id = NULL) {
+  status <- normalise_pedigree_value(status, v_statuses)
+  if (status == "unknown") return("")  # unknown status: no constraint
+  affected <- status == "affected"
 
   if (inher == "Homozygous Recessive") {
-    if (status == "affected") "2" else "0-1"
+    if (affected) "2" else "0-1"
   } else if (inher == "Dominant/De Novo") {
-    if (status == "affected") "1-2" else "0"
+    if (affected) "1-2" else "0"
   } else if (inher == "Compound Heterozygous") {
-    if (status == "affected") "1" else "0-1"
+    if (affected) "1" else "0-1"
   } else if (inher == "X-Linked Recessive") {
-    if (sex == "male") {
-      if (status == "affected") "1" else "0"
+    sex_clean <- normalise_pedigree_value(sex, v_sexes)
+    if (sex_clean == "male") {
+      # hemizygous non-PAR chrX is usually called 1/1, so allow 1 or 2
+      if (affected) "1-2" else "0"
+    } else if (sex_clean == "female") {
+      if (affected) "2" else "0-1"
+    } else if (affected) {
+      stop(xl_missing_sex_message(sample_id, sex))
     } else {
-      if (status == "affected") "2" else "0-1"
+      "0-1"
     }
   } else {
     ""
   }
+}
+
+# Error text for X-Linked Recessive when an affected sample has no usable sex.
+xl_missing_sex_message <- function(sample_id, sex) {
+  sprintf(
+    "X-Linked Recessive needs the sex of affected sample %s (sex is '%s'). Set sex to male or female.",
+    if (is.null(sample_id)) "<unnamed>" else sample_id,
+    if (is.null(sex) || length(sex) != 1) "" else as.character(sex)
+  )
 }
 
 
@@ -614,7 +634,7 @@ puzzlecore_compute_allele_table <- function(pedigree, inher) {
   res <- list()
   for (sample in pedigree) {
     sid <- sample$sample_id
-    res[[sid]] <- puzzlecore_allele_count(inher, sample$status, sample$sex)
+    res[[sid]] <- puzzlecore_allele_count(inher, sample$status, sample$sex, sid)
     # cat("Sample:", sid, "Allele Count:", res[[sid]], "status:", sample$status, "sex:", sample$sex, "\n")
   }
   res

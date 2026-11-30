@@ -47,12 +47,12 @@ run_pipeline <- function(
   if (is.null(cfg$samples)) stop("Config YAML must contain 'samples:' list.")
   samples_list <- lapply(seq_along(cfg$samples), function(i) {
     s <- cfg$samples[[i]]
-    # if "NA" then set to "unknown"
+    # missing or unrecognised values (NA, na, blank) become "unknown"
     list(
       sample_id = s$sample_id,
-      kinship   = if (is.null(s$kinship) || s$kinship == "NA") "unknown" else s$kinship,
-      status    = if (is.null(s$status) || s$status == "NA") "unknown" else s$status,
-      sex       = if (is.null(s$sex) || s$sex == "NA") "unknown" else s$sex,
+      kinship   = normalise_pedigree_value(s$kinship, v_kinships),
+      status    = normalise_pedigree_value(s$status, v_statuses),
+      sex       = normalise_pedigree_value(s$sex, v_sexes),
       code      = s$code,
       bam       = s$bam,
       coverage  = s$coverage

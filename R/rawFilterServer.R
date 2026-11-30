@@ -95,10 +95,12 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
       filters       <- puzzlecore_parse_filter_table(filter_table)
       snv_filters   <- filters$snv_filters
       sv_filters    <- filters$sv_filters
-      allele_counts_dt <- puzzlecore_allele_counts_table(shared_store$samples, snv_filters$inheritance_filter, snv_filters$custom_allele_counts)
-      
+      allele_counts_dt <- try_notify(puzzlecore_allele_counts_table(shared_store$samples, snv_filters$inheritance_filter, snv_filters$custom_allele_counts))
+      if (is.null(allele_counts_dt)) return()
+
       svlog_db <- shared_store$svlog_db
-      filtered_data <- puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db)
+      filtered_data <- try_notify(puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db))
+      if (is.null(filtered_data)) return()
       shared_store$data_for_data[["SNV"]] <- filtered_data$snv
       shared_store$data_for_data[["SV"]] <- filtered_data$sv
 
