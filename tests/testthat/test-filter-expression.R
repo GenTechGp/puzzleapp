@@ -162,6 +162,53 @@ test_that("mixed-case PanelApp and custom genes select their variants", {
 })
 
 # =============================================================================
+# Unknown PanelApp list names (BUG-07)
+# =============================================================================
+
+bug07_pa <- function() {
+  data.table(Entity_Name = c("ZIC3", "NODAL", "TOR1A"), Sources = "Green",
+             Level4 = c("Heterotaxy", "Heterotaxy", "Dystonia Superpanel"),
+             Model_Of_Inheritance = "")
+}
+
+test_that("check_panel_lists reports unknown lists and suggests near matches only", {
+  chk <- puzzleapp:::check_panel_lists(c("Heterotaxy", "Dystonia_Superpanel", "Fake list", ""),
+                                       "heterotaxy", bug07_pa())
+  expect_identical(chk$panelapp, c("Dystonia_Superpanel", "Fake list"))
+  expect_identical(chk$subtract, "heterotaxy")                 # case differs: not matched
+  expect_identical(chk$suggestions[["Dystonia_Superpanel"]], "'Dystonia Superpanel'")
+  expect_identical(chk$suggestions[["heterotaxy"]], "'Heterotaxy'")
+  expect_false("Fake list" %in% names(chk$suggestions))
+  expect_false(chk$no_db)
+
+  msgs <- puzzleapp:::panel_lists_messages(chk)
+  expect_length(msgs, 2)
+  expect_match(msgs[1], "'Dystonia_Superpanel' (did you mean 'Dystonia Superpanel'?), 'Fake list'.", fixed = TRUE)
+  expect_match(msgs[2], "^Subtract PanelApp list")
+})
+
+test_that("check_panel_lists is silent for known or empty lists, and flags a missing database", {
+  ok <- puzzleapp:::check_panel_lists("Heterotaxy", NULL, bug07_pa())
+  expect_length(puzzleapp:::panel_lists_messages(ok), 0)
+  expect_length(puzzleapp:::panel_lists_messages(puzzleapp:::check_panel_lists(NULL, NULL, NULL)), 0)
+
+  no_db <- puzzleapp:::check_panel_lists("Heterotaxy", NULL, NULL)
+  expect_true(no_db$no_db)
+  expect_match(puzzleapp:::panel_lists_messages(no_db), "no PanelApp database is loaded")
+})
+
+test_that("panelapp_filter refuses unknown positive or subtract lists", {
+  pa <- bug07_pa()
+  expect_error(puzzleapp:::panelapp_filter(list(panelapp_filter = c("Heterotaxy", "Fake")), pa),
+               "PanelApp list\\(s\\) not found.*'Fake'")
+  # Unknown subtract list errors even with custom genes only
+  expect_error(puzzleapp:::panelapp_filter(list(custom_genes = "ZIC3", substract_panelapp_gene_lists_filter = "Fake"), pa),
+               "Subtract PanelApp list")
+  res <- puzzleapp:::panelapp_filter(list(panelapp_filter = "Heterotaxy"), pa)
+  expect_setequal(res[[2]], c("ZIC3", "NODAL"))
+})
+
+# =============================================================================
 # SNV_AlphaMissense and SNV_Use_AF reach filter_dataset() (BUG-09)
 # =============================================================================
 

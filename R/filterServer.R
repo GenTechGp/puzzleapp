@@ -74,6 +74,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         update_filters_params(reset_params, session)
         updating_filters_programmatically(TRUE)
         update_filters_params(loaded$filters, session)
+        notify_unknown_panel_lists(loaded$filters, sprintf("Session '%s'", input$available_sessions))
         shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
         phenos(c(loaded$filters[["HPO_Terms"]]))
 
@@ -357,6 +358,21 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       cat("[filtServer] Updated PanelApp selection options\n")
     })
 
+    # update_filters_params() restores the PanelApp list selectizes, which drop
+    # names missing from the loaded snapshot without a word (BUG-07). Report
+    # them; the split mirrors update_filters_params() so it matches what was dropped.
+    notify_unknown_panel_lists <- function(params, source) {
+      split_names <- function(v) if (is.null(v)) character(0) else unlist(strsplit(as.character(v), ";"))
+      chk <- check_panel_lists(split_names(params[["PanelApp_Genes"]]),
+                               split_names(params[["Substract_PanelApp_Gene_Lists"]]),
+                               shared_store$panel_app_genes)
+      msgs <- panel_lists_messages(chk)
+      if (length(msgs) == 0) return(invisible())
+      text <- paste(c(paste0(source, ":"), msgs, "They were not selected, so Apply will run without them."), collapse = " ")
+      log_warn(sprintf("[filtServer] %s", text))
+      showNotification(text, type = "warning", duration = NULL)
+    }
+
     # Helper: case-insensitive setdiff for gene symbols (preserves original casing of x)
     setdiff_ci <- function(x, y) {
       if (length(y) == 0) return(x)
@@ -520,6 +536,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       update_filters_params(reset_params, session)
       updating_filters_programmatically(TRUE)
       update_filters_params(filter_params, session)
+      notify_unknown_panel_lists(filter_params, sprintf("Filter '%s'", selected_filter))
       shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
       if (length(filter_params[["HPO_Terms"]]) > 0) {
         phenos(c(filter_params[["HPO_Terms"]]))

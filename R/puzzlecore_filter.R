@@ -132,6 +132,13 @@ panelapp_filter <- function(filters, panel_app_genes) {
   sub_gene_vec <- filters$substract_panelapp_genes_filter
   if (is.null(sub_gene_vec)) sub_gene_vec <- character(0)
 
+  # An unknown list name would silently match no genes, so refuse to filter
+  # (BUG-07). The GUI drops such names at load and warns there instead.
+  msgs <- panel_lists_messages(check_panel_lists(filters$panelapp_filter, sub_panel_levels, panel_app_genes))
+  if (length(msgs) > 0) {
+    stop(paste(c(msgs, "Fix or remove these list names in the filter."), collapse = " "), call. = FALSE)
+  }
+
   # Minimal behavior: only act if there is a positive selection (PanelApp or custom).
   have_filters <- (length(filters$panelapp_filter) > 0) || (length(custom_vec) > 0)
   if (!have_filters) return(NULL)

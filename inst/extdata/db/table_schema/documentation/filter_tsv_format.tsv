@@ -1,11 +1,11 @@
 name	is_mandatory	description	default_value	example_value
 Inheritance	No	Inheritance model(s) applied for variant filtering (e.g. dominant, recessive, de novo)		Dominant/De Novo
 Custom_Allele_Counts	No	Custom allele counts		LRS00037-00-PB-03:;LRS00037-01-PB-03:0-1;LRS00037-02-PB-03:1-2
-PanelApp_Genes	No	Restrict analysis to genes defined in selected PanelApp lists		Additional findings_Adult;Alagille syndrome;Aminoacidopathy
+PanelApp_Genes	No	Restrict analysis to genes defined in selected PanelApp lists. List names must exist in the loaded PanelApp snapshot (exact spelling), otherwise filtering stops with an error		Additional findings_Adult;Alagille syndrome;Aminoacidopathy
 Custom_Genes	No	User-defined list of genes to include in filtering		SHOX2; SNTA1; SOD2; TCAP; TGFB3; TTL; UQCRFS1
 Treat_Negative	No	Reverse the filtering logic and exclude any variants in the genes lists selected by the user.	FALSE	TRUE
 Inheritance_PanelApp_Gene	No	Apply selected mode of inheritance to PanelApp genes	FALSE	TRUE
-Substract_PanelApp_Gene_Lists	No	PanelApp gene lists to be subtracted from the analysis		Achromatopsia;Alternating Hemiplegia and Hemiplegic Migraine;Bardet Biedl syndrome
+Substract_PanelApp_Gene_Lists	No	PanelApp gene lists to be subtracted from the analysis. List names must exist in the loaded PanelApp snapshot (exact spelling), otherwise filtering stops with an error		Achromatopsia;Alternating Hemiplegia and Hemiplegic Migraine;Bardet Biedl syndrome
 Substract_PanelApp_Genes	No	Individual PanelApp genes to exclude		SLC4A4; TBX20; TBX5; TNNI3K; TRIM63; VCL
 HPO_Terms	No	Human Phenotype Ontology (HPO) terms used for phenotype-driven prioritisation (annotation only, not used for filtering).		HP:0100022; HP:0100023
 SNV_Consequence	No	GUI shortcut, not a filter: VEP impact levels whose terms are ticked in SNV_Annotation. SNV_Annotation holds the applied selection.		HIGH;LOW

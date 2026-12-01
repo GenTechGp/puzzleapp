@@ -432,6 +432,50 @@ check_typed_genes <- function(custom_genes, subtract_genes, selected_panels,
   out
 }
 
+# PanelApp list names (Level4) named by a filter but missing from the loaded
+# PanelApp snapshot. A near match (same name ignoring case and "_"/"-"/space)
+# is only suggested, never used: snapshots hold both spellings, so matching it
+# could swap in a different list unnoticed.
+# Returns list(panelapp, subtract, suggestions, no_db); suggestions is named by
+# the unknown name. no_db is TRUE when lists were named but no PanelApp is loaded.
+check_panel_lists <- function(panelapp, subtract_lists, panel_app_genes) {
+  clean <- function(x) {
+    x <- as.character(unlist(x))
+    unique(x[!is.na(x) & nzchar(x)])
+  }
+  panelapp <- clean(panelapp)
+  subtract_lists <- clean(subtract_lists)
+  has_db <- !is.null(panel_app_genes) && "Level4" %in% names(panel_app_genes)
+  known <- if (has_db) unique(panel_app_genes$Level4) else character(0)
+  out <- list(
+    panelapp = setdiff(panelapp, known),
+    subtract = setdiff(subtract_lists, known),
+    suggestions = character(0),
+    no_db = !has_db && length(c(panelapp, subtract_lists)) > 0
+  )
+  norm <- function(x) gsub("[_ -]+", " ", tolower(trimws(x)))
+  for (u in unique(c(out$panelapp, out$subtract))) {
+    near <- known[norm(known) == norm(u)]
+    if (length(near) > 0) out$suggestions[[u]] <- paste0("'", near, "'", collapse = " or ")
+  }
+  out
+}
+
+# One message per non-empty part of a check_panel_lists() result, e.g.
+# "PanelApp list(s) not found in the loaded PanelApp snapshot: 'X' (did you mean 'Y'?)."
+panel_lists_messages <- function(chk) {
+  where <- if (isTRUE(chk$no_db)) "named, but no PanelApp database is loaded" else "not found in the loaded PanelApp snapshot"
+  fmt <- function(x) {
+    hint <- ifelse(x %in% names(chk$suggestions),
+                   paste0(" (did you mean ", chk$suggestions[x], "?)"), "")
+    paste0("'", x, "'", hint, collapse = ", ")
+  }
+  msgs <- character(0)
+  if (length(chk$panelapp) > 0) msgs <- c(msgs, sprintf("PanelApp list(s) %s: %s.", where, fmt(chk$panelapp)))
+  if (length(chk$subtract) > 0) msgs <- c(msgs, sprintf("Subtract PanelApp list(s) %s: %s.", where, fmt(chk$subtract)))
+  msgs
+}
+
 # Log gene_symbol_overlap() counts and lists, separately for SNV and SV data.
 # Informational only: nothing is changed in the data or the reference tables.
 log_gene_symbol_overlap <- function(snv_data, sv_data, panel_app_genes, phenotype_data) {
