@@ -187,8 +187,9 @@ home_server <- function(id, shared_store, shared_rx) {
       }
       collected <- collect_inputs(input, add_svlog_columns = add_svlog_columns, svlog_db = svlog_db)
       if (length(collected$messages) > 0) {
+        # stays until the user closes it, so it can be read while fixing the inputs
         for (msg in collected$messages) {
-          shiny::showNotification(msg, type = "error")
+          shiny::showNotification(msg, type = "error", duration = NULL)
         }
         shinyjs::enable("load_data")
         return()
@@ -352,7 +353,7 @@ home_server <- function(id, shared_store, shared_rx) {
           shiny::column(1, shiny::selectInput(ns(paste0("kinship_", i)), label = shiny::span(paste("Kinship", i), class = "sr-only"), choices = v_kinships, selected = s$kinship %||% "unknown", selectize = FALSE)),
           shiny::column(1, shiny::selectInput(ns(paste0("status_", i)), label = shiny::span(paste("Status", i), class = "sr-only"), choices = v_statuses, selected = s$status %||% "unknown", selectize = FALSE)),
           shiny::column(1, shiny::selectInput(ns(paste0("sex_", i)), label = shiny::span(paste("Sex", i), class = "sr-only"), choices = v_sexes, selected = s$sex %||% "unknown", selectize = FALSE)),
-          shiny::column(1, shiny::numericInput(ns(paste0("code_", i)), label = shiny::span(paste("Code", i), class = "sr-only"), value = s$code %||% 1, min = 0)),
+          shiny::column(1, shiny::numericInput(ns(paste0("code_", i)), label = shiny::span(paste("Code", i), class = "sr-only"), value = s$code %||% i, min = 1, step = 1)),
           shiny::column(5, shiny::textInput(ns(paste0("bam_", i)), label = shiny::span(paste("BAM Path", i), class = "sr-only"), value = s$bam %||% "", width = "100%")),
           shiny::column(2, shiny::textInput(ns(paste0("coverage_", i)), label = shiny::span(paste("Coverage Path", i), class = "sr-only"), value = s$coverage %||% "", width = "100%"))
         )
@@ -475,6 +476,16 @@ home_server <- function(id, shared_store, shared_rx) {
           coverage  = input[[paste0("coverage_", i)]]
         )
       })
+      # same pedigree rules as loading and preprocessing, so a YAML that would
+      # fail there is not written
+      issues <- puzzlecore_check_pedigree_sanity(samples)
+      if (length(issues) > 0) {
+        for (msg in issues) {
+          shiny::showNotification(paste("Pedigree issue:", msg, "- YAML not saved."),
+                                  type = "error", duration = NULL)
+        }
+        return()
+      }
       config <- list(
         samples = samples,
         paths = list(

@@ -506,7 +506,7 @@ puzzlecore_load_vep_consequences <- function(file) {
 
 #' Check Pedigree Sanity
 #' This function checks the sanity of a pedigree list.
-#' It verifies that there is exactly one proband, that the proband's code is 1,
+#' It verifies that there is exactly one proband, that every sample has a code, that the codes are 1..N with the proband as 1,
 #' that there is at most one father and one mother, and that there are no duplicate sample IDs.
 #' @param pedigree A list of pedigree entries, each containing sample_id, kinship, status, sex, and code.
 #' @return A list of issues found in the pedigree. If no issues are found, the list will be empty.
@@ -540,14 +540,13 @@ puzzlecore_check_pedigree_sanity <- function(pedigree) {
   if (sum(kinships == "proband") != 1) {
     issues <- c(issues, paste("Expected exactly 1 proband, found", sum(kinships == "proband")))
   }
-  # proband code should be 1
-  proband_index <- which(kinships == "proband")
-  if (length(proband_index) == 1) {
-    proband_code <- pedigree[[proband_index]]$code
-    if (proband_code != 1) {
-      issues <- c(issues, paste("Proband code should be 1, found", proband_code))
-    }
-  }
+  # codes: mandatory, 1..N each used once, proband = 1 (same rules as
+  # preprocessing, which uses the code as the per-sample column suffix)
+  codes <- vapply(pedigree, function(x) {
+    v <- x$code
+    if (length(v) != 1) NA_real_ else suppressWarnings(as.numeric(v))
+  }, numeric(1))
+  issues <- c(issues, as.list(pedigree_code_issues(sample_ids, kinships, codes)))
   # father/mother uniqueness
   if (sum(kinships == "father") > 1) {
     issues <- c(issues, paste("More than one father found (", sum(kinships == "father"), ")", sep=""))

@@ -25,12 +25,9 @@ inheritance_filter <- function(filters, pedigree, allele_tab) {
   if (!is.null(filters$inheritance_filter) && filters$inheritance_filter != "") {
     allele_count <- allele_tab
     names(allele_count) <- c("sample_id", "allele_count")
-    # print(pedigree)
-    # browser()
-    # pedigree[, code := seq_len(.N)]
-    pedigree$code <- seq_len(nrow(pedigree))
+    # the YAML code is the column suffix set at preprocessing, whatever the
+    # order of the samples in the YAML
     allele_count <- merge(pedigree, allele_count, by = "sample_id")
-    # allele_count[, col_name := paste0("alt_allele_count_", code), by = sample_id]
     allele_count$col_name <- paste0("alt_allele_count_", allele_count$code)
 
 

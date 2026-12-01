@@ -205,7 +205,7 @@ test_that("run_preprocess() errors when YAML has no samples block", {
 
 test_that("run_preprocess() errors when YAML has no paths block", {
   tmp <- tempfile(fileext = ".yaml")
-  yaml::write_yaml(list(samples = list(list(sample_id = "S1", kinship = "proband"))), tmp)
+  yaml::write_yaml(list(samples = list(list(sample_id = "S1", kinship = "proband", code = 1L))), tmp)
   on.exit(unlink(tmp))
   expect_error(run_preprocess(tmp), regexp = "paths")
 })
@@ -213,7 +213,7 @@ test_that("run_preprocess() errors when YAML has no paths block", {
 test_that("run_preprocess() errors when snvs_vcf given but snvs_tsv missing", {
   tmp <- tempfile(fileext = ".yaml")
   yaml::write_yaml(list(
-    samples = list(list(sample_id = "S1", kinship = "proband")),
+    samples = list(list(sample_id = "S1", kinship = "proband", code = 1L)),
     paths   = list(snvs_vcf = tempfile(fileext = ".vcf.gz"))  # no snvs_tsv
   ), tmp)
   on.exit(unlink(tmp))
@@ -223,7 +223,7 @@ test_that("run_preprocess() errors when snvs_vcf given but snvs_tsv missing", {
 test_that("run_preprocess() errors when neither snvs_vcf nor svs_vcf is provided", {
   tmp <- tempfile(fileext = ".yaml")
   yaml::write_yaml(list(
-    samples = list(list(sample_id = "S1", kinship = "proband")),
+    samples = list(list(sample_id = "S1", kinship = "proband", code = 1L)),
     paths   = list(work_dir = "/tmp")
   ), tmp)
   on.exit(unlink(tmp))

@@ -12,7 +12,7 @@ utils::globalVariables(c(
   "term", "value",
 
   # New (from R CMD check NOTE)
-  "V1", "sort_order", "VariantID", "CHROM", "POS", "REF", "ALT",
+  "V1", "VariantID", "CHROM", "POS", "REF", "ALT",
   "num_fields", "FORMAT", "Value", "Sample", "Code", "CSQ", "INFO",
   "SpliceAI_pred", "SpliceAI_pred_SYMBOL", "SpliceAI_pred_DS_DL",
   "SpliceAI_pred_DS_DG", "SpliceAI_pred_DS_AL", "SpliceAI_pred_DS_AG",

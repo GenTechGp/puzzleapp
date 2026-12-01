@@ -65,12 +65,15 @@ run_preprocess <- function(config_yaml,
     }
   }
 
-  # Build pedigree (only sample_id + kinship needed)
+  # Build pedigree (sample_id, kinship, code). code sets the per-sample column
+  # suffix, so it is validated here, before any VCF is read.
   ped <- data.table::rbindlist(lapply(cfg$samples, data.table::as.data.table), fill = TRUE)
   if (!all(c("sample_id", "kinship") %in% names(ped))) {
     stop("Each sample must include 'sample_id' and 'kinship'.")
   }
-  pedigree_data <- ped[, .(sample_id, kinship)]
+  pedigree_data <- order_pedigree_by_code(
+    ped[, intersect(c("sample_id", "kinship", "code"), names(ped)), with = FALSE]
+  )
 
   paths <- cfg$paths %||% list()
   if (verbose) {

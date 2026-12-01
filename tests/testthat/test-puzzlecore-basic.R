@@ -41,6 +41,43 @@ test_that("pedigree sanity: proband code != 1 raises issue", {
   expect_true(any(grepl("code", issues, ignore.case = TRUE)))
 })
 
+test_that("pedigree sanity: GUI default of code 1 on every row raises issue", {
+  pedigree <- list(
+    list(sample_id = "S1", kinship = "proband", status = "affected",   sex = "male",   code = 1),
+    list(sample_id = "S2", kinship = "father",  status = "unaffected", sex = "male",   code = 1),
+    list(sample_id = "S3", kinship = "mother",  status = "unaffected", sex = "female", code = 1)
+  )
+  issues <- puzzlecore_check_pedigree_sanity(pedigree)
+  expect_true(any(grepl("codes must be 1..3 with each used once", issues, fixed = TRUE)))
+})
+
+test_that("pedigree sanity: gap in codes raises issue", {
+  pedigree <- list(
+    list(sample_id = "S1", kinship = "proband", status = "affected",   sex = "male", code = 1),
+    list(sample_id = "S2", kinship = "father",  status = "unaffected", sex = "male", code = 3)
+  )
+  issues <- puzzlecore_check_pedigree_sanity(pedigree)
+  expect_true(any(grepl("codes must be 1..2", issues, fixed = TRUE)))
+})
+
+test_that("pedigree sanity: missing or empty code is reported, not an R error", {
+  pedigree <- list(
+    list(sample_id = "S1", kinship = "proband", status = "affected",   sex = "male"),
+    list(sample_id = "S2", kinship = "father",  status = "unaffected", sex = "male", code = NA)
+  )
+  issues <- puzzlecore_check_pedigree_sanity(pedigree)
+  expect_true(any(grepl("Missing or not a number for: S1, S2", issues, fixed = TRUE)))
+})
+
+test_that("pedigree sanity: trio listed out of code order is valid", {
+  pedigree <- list(
+    list(sample_id = "S2", kinship = "father",  status = "unaffected", sex = "male",   code = 2),
+    list(sample_id = "S1", kinship = "proband", status = "affected",   sex = "male",   code = 1),
+    list(sample_id = "S3", kinship = "mother",  status = "unaffected", sex = "female", code = 3)
+  )
+  expect_length(puzzlecore_check_pedigree_sanity(pedigree), 0)
+})
+
 test_that("pedigree sanity: duplicate sample_ids raise issue", {
   pedigree <- list(
     list(sample_id = "S1", kinship = "proband", status = "affected",   sex = "male", code = 1),

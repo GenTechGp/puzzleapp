@@ -32,9 +32,9 @@ build_pedigree_from_config <- function(cfg) {
   ped <- rbindlist(lapply(cfg$samples, as.data.table), fill = TRUE)
   if (!"sample_id" %in% names(ped))
     stop("Each sample must define 'sample_id'")
-  if (!"code" %in% names(ped))
-    ped[, code := seq_len(.N)]
-  ped[, .(code = as.integer(code), sample_id = as.character(sample_id))]
+  # VAF_<code> columns are labelled by the YAML code, which is mandatory
+  ped <- order_pedigree_by_code(ped)
+  ped[, .(code, sample_id = as.character(sample_id))]
 }
 
 # ------------------------------------------------------------

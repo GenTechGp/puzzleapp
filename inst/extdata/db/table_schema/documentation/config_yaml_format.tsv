@@ -4,7 +4,7 @@ samples[].sample_id	Yes	Unique identifier for the sample; used to link files and
 samples[].kinship	No	Familial relationship of the sample (e.g. proband, mother, brother, or unknown)	string
 samples[].status	No	Disease status of the individual (affected, unaffected, or unknown)	string
 samples[].sex	No	Biological sex of the sample (male or female or unknown)	string
-samples[].code	No	Integer code representing the sample, typically used in pedigree-based analyses	string
+samples[].code	Yes	Integer code 1..N, each used once, proband = 1. Sets the suffix of the per-sample columns (GT_<code>, VAF_<code>, ...) whatever the sample order in the YAML	integer
 samples[].bam	No	Path to the aligned, sorted, and haplotagged BAM file for the sample	string
 samples[].coverage	No	Path to the per-base or per-region coverage file (e.g. mosdepth output)	string
 paths	Yes	Collection of global file paths used across the analysis	string

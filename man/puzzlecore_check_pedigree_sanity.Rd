@@ -4,7 +4,7 @@
 \alias{puzzlecore_check_pedigree_sanity}
 \title{Check Pedigree Sanity
 This function checks the sanity of a pedigree list.
-It verifies that there is exactly one proband, that the proband's code is 1,
+It verifies that there is exactly one proband, that every sample has a code, that the codes are 1..N with the proband as 1,
 that there is at most one father and one mother, and that there are no duplicate sample IDs.}
 \usage{
 puzzlecore_check_pedigree_sanity(pedigree)
@@ -18,7 +18,7 @@ A list of issues found in the pedigree. If no issues are found, the list will be
 \description{
 Check Pedigree Sanity
 This function checks the sanity of a pedigree list.
-It verifies that there is exactly one proband, that the proband's code is 1,
+It verifies that there is exactly one proband, that every sample has a code, that the codes are 1..N with the proband as 1,
 that there is at most one father and one mother, and that there are no duplicate sample IDs.
 }
 \examples{

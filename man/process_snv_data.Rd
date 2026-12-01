@@ -14,7 +14,8 @@ process_snv_data(
 \arguments{
 \item{snvs_vcf}{Path to gzipped SNV/indel VCF (.vcf.gz)}
 
-\item{pedigree_data}{data.table with columns sample_id, kinship}
+\item{pedigree_data}{data.table with columns sample_id, kinship, code.
+code (1..N, proband = 1) is the per-sample column suffix (GT_<code>, ...)}
 
 \item{snvs_cohort_counts}{Optional cohort carrier-count table (.tsv or
 .tsv.gz) for N_Cohort (default NA); see \code{read_cohort_counts()}}

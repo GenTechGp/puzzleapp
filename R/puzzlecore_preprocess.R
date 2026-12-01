@@ -310,13 +310,63 @@ add_cohort_counts <- function(dt, path) {
 }
 
 # -------------------------------------------------------------------------
+# Pedigree codes
+# -------------------------------------------------------------------------
+
+# The sample code is the suffix of every per-sample column (GT_<code>,
+# VAF_<code>, alt_allele_count_<code>, ...) and the filters look samples up by
+# it, so it is mandatory: every sample needs one, the codes are exactly 1..N
+# and the proband is 1. Returns the problems found (empty when valid). Shared
+# by preprocessing (order_pedigree_by_code) and the GUI/pipeline pedigree check
+# (puzzlecore_check_pedigree_sanity), so both apply the same rules.
+pedigree_code_issues <- function(sample_id, kinship, code) {
+  ids  <- as.character(sample_id)
+  code <- suppressWarnings(as.numeric(code))
+  if (anyNA(code)) {
+    return(paste0("every sample needs a numeric code (proband = 1). Missing or not a number for: ",
+                  paste(ids[is.na(code)], collapse = ", ")))
+  }
+  issues <- character(0)
+  if (any(code != round(code))) {
+    issues <- c(issues, paste0("codes must be whole numbers, got ", paste(code, collapse = ", ")))
+  }
+  if (!identical(sort(as.integer(code)), seq_along(code))) {
+    issues <- c(issues, paste0("codes must be 1..", length(code), " with each used once, got ",
+                               paste(code, collapse = ", ")))
+  }
+  is_proband <- tolower(trimws(as.character(kinship))) %in% "proband"
+  if (any(is_proband & code != 1)) {
+    issues <- c(issues, paste0("the proband must have code 1, ", ids[is_proband][1],
+                               " has ", code[is_proband][1]))
+  }
+  issues
+}
+
+# Validate the YAML sample codes and return a copy of pedigree_data sorted by
+# code, so the caller's table is not reordered.
+order_pedigree_by_code <- function(pedigree_data) {
+  ped  <- data.table::copy(data.table::as.data.table(pedigree_data))
+  code <- if ("code" %in% names(ped)) ped$code else rep(NA_real_, nrow(ped))
+  kin  <- if ("kinship" %in% names(ped)) ped$kinship else rep(NA_character_, nrow(ped))
+  issues <- pedigree_code_issues(ped$sample_id, kin, code)
+  if (length(issues)) {
+    stop("Invalid sample 'code' in YAML: ", paste(issues, collapse = "; "), call. = FALSE)
+  }
+
+  ped[, code := as.integer(suppressWarnings(as.numeric(code)))]
+  data.table::setorder(ped, code)
+  ped
+}
+
+# -------------------------------------------------------------------------
 # process_snv_data
 # -------------------------------------------------------------------------
 
 #' Process SNV VCF to wide annotated table (v2 — mapping-driven)
 #'
 #' @param snvs_vcf          Path to gzipped SNV/indel VCF (.vcf.gz)
-#' @param pedigree_data     data.table with columns sample_id, kinship
+#' @param pedigree_data     data.table with columns sample_id, kinship, code.
+#'   code (1..N, proband = 1) is the per-sample column suffix (GT_<code>, ...)
 #' @param snvs_cohort_counts Optional cohort carrier-count table (.tsv or
 #'   .tsv.gz) for N_Cohort (default NA); see \code{read_cohort_counts()}
 #' @param snv_field_mapping Optional path to user SNV field-mapping override TSV
@@ -345,15 +395,11 @@ process_snv_data <- function(snvs_vcf, pedigree_data,
   snvs_data <- unique(snvs_data)
 
   # --- pedigree ordering ---------------------------------------------------
+  # sorted by YAML code, so position in trio is the column suffix
+  pedigree_data <- order_pedigree_by_code(pedigree_data)
   trio <- pedigree_data$sample_id
   missing_samp <- setdiff(trio, names(snvs_data))
   if (length(missing_samp)) stop("Missing samples in VCF: ", paste(missing_samp, collapse = ", "))
-
-  kinship_order <- c(proband = 1, mother = 2, father = 3)
-  pedigree_data[, sort_order := kinship_order[kinship]]
-  pedigree_data[is.na(sort_order), sort_order := 4]
-  data.table::setorder(pedigree_data, sort_order)
-  trio <- pedigree_data$sample_id
 
   data.table::setnames(snvs_data, names(snvs_data), gsub("#", "", names(snvs_data)))
   snvs_data[, VariantID := paste(CHROM, POS, REF, ALT, sep = "_")]
@@ -631,7 +677,8 @@ process_snv_data <- function(snvs_vcf, pedigree_data,
 #' Process SV VCF to wide annotated table (v2 — mapping-driven)
 #'
 #' @param svs_vcf          Path to gzipped SV VCF (.vcf.gz)
-#' @param pedigree_data    data.table with columns sample_id, kinship
+#' @param pedigree_data    data.table with columns sample_id, kinship, code.
+#'   code (1..N, proband = 1) is the per-sample column suffix (GT_<code>, ...)
 #' @param svs_vcf_cohort   Optional cohort VCF (currently unused; reserved)
 #' @param svlog_static     Optional SVlog static TSV for annotation
 #' @param svlog_db         Optional SVlog database TSV (reserved)
@@ -685,12 +732,11 @@ process_sv_data <- function(svs_vcf, pedigree_data,
   svs_data <- unique(svs_data)
 
   # --- Pedigree ordering ---------------------------------------------------
+  # sorted by YAML code, so position in trio is the column suffix
+  pedigree_data <- order_pedigree_by_code(pedigree_data)
   trio <- pedigree_data$sample_id
   missing_samp <- setdiff(trio, names(svs_data))
   if (length(missing_samp)) stop("Missing samples in VCF: ", paste(missing_samp, collapse = ", "))
-
-  pedigree_data[, sort_order := c(proband = 1, mother = 2, father = 3)[kinship]]
-  pedigree_data[is.na(sort_order), sort_order := 4]
 
   data.table::setnames(svs_data, names(svs_data), gsub("#", "", names(svs_data)))
   svs_data[, VariantID := ID]
@@ -730,7 +776,7 @@ process_sv_data <- function(svs_vcf, pedigree_data,
   svs_data_melt <- svs_data_melt[FORMAT != "NA"]
   svs_data_melt[, num_fields := NULL]
 
-  trio_dt <- data.table::data.table(Sample = trio, Code = seq_along(trio))
+  trio_dt <- data.table::data.table(Sample = trio, Code = pedigree_data$code)
   svs_data_melt <- merge(svs_data_melt, trio_dt, by = "Sample")
 
   # --- FORMAT field selection driven by mapping ----------------------------

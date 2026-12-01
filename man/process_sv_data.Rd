@@ -16,7 +16,8 @@ process_sv_data(
 \arguments{
 \item{svs_vcf}{Path to gzipped SV VCF (.vcf.gz)}
 
-\item{pedigree_data}{data.table with columns sample_id, kinship}
+\item{pedigree_data}{data.table with columns sample_id, kinship, code.
+code (1..N, proband = 1) is the per-sample column suffix (GT_<code>, ...)}
 
 \item{svs_vcf_cohort}{Optional cohort VCF (currently unused; reserved)}
 

@@ -100,7 +100,7 @@ test_that("warns when no record matches (e.g. chr1 vs 1)", {
 
 write_config <- function(paths) {
   path <- tempfile(fileext = ".yaml")
-  yaml::write_yaml(list(samples = list(list(sample_id = "S1", kinship = "proband")),
+  yaml::write_yaml(list(samples = list(list(sample_id = "S1", kinship = "proband", code = 1L)),
                         paths = paths), path)
   path
 }
