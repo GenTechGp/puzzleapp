@@ -6,14 +6,18 @@
 This function computes the allele count for a given sample based on the inheritance model,
 status, and sex.}
 \usage{
-puzzlecore_allele_count(inher, status, sex)
+puzzlecore_allele_count(inher, status, sex, sample_id = NULL)
 }
 \arguments{
 \item{inher}{The inheritance model (e.g., "Homozygous Recessive", "Dominant/ De Novo", "Compound Heterozygous", "X-Linked Recessive").}
 
-\item{status}{The status of the sample ("affected", "unaffected", or "NA").}
+\item{status}{The status of the sample ("affected" or "unaffected"). Any other
+value (unknown, NA, blank) leaves the sample unconstrained ("").}
 
-\item{sex}{The sex of the sample ("male" or "female").}
+\item{sex}{The sex of the sample ("male" or "female"). X-Linked Recessive
+stops with an error if an affected sample has any other sex.}
+
+\item{sample_id}{Optional sample ID, used in error messages.}
 }
 \value{
 A string representing the allele count for the sample.

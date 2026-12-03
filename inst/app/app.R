@@ -232,15 +232,26 @@ server <- function(input, output, session) {
   shared_store$sticky_work_dir <- FALSE
   shared_store$html <- list()
   shared_store$verbose_level <- 0L
+  # Provenance (R/provenance.R): YAML last loaded on the Home tab, inputs
+  # fingerprint from Load Data, the last applied filter with its result, and a
+  # loaded session's result waiting to be compared with the next Apply
+  shared_store$config_path <- NULL
+  shared_store$provenance_inputs <- NULL
+  shared_store$last_applied <- NULL
+  shared_store$session_check <- NULL
   shared_rx <- list(
     data_version = reactiveVal(0L),
     panelapp_version = reactiveVal(0L),
     igv_version = reactiveVal(0L),
     genesymbol_version = reactiveVal(0L),
     hpoid_version = reactiveVal(0L),
-    qcplot_version = reactiveVal(0L)
+    qcplot_version = reactiveVal(0L),
+    applied_version = reactiveVal(0L)
   )
-  shared_store$vep_consequences <- read.delim(system.file("extdata", "db", "vep_consequences", "October_2025", "vep_annotations.tsv", package = "puzzleapp"), header = TRUE, stringsAsFactors = FALSE, encoding = "UTF-8")
+  # The GUI always uses the bundled table (the YAML's vep_consequences is
+  # headless only); the path is kept for provenance.
+  shared_store$vep_consequences_path <- system.file("extdata", "db", "vep_consequences", "October_2025", "vep_annotations.tsv", package = "puzzleapp")
+  shared_store$vep_consequences <- read.delim(shared_store$vep_consequences_path, header = TRUE, stringsAsFactors = FALSE, encoding = "UTF-8")
   shared_store$vep_consequences <- data.table::as.data.table(shared_store$vep_consequences)
 
   home_server("home", shared_store, shared_rx)

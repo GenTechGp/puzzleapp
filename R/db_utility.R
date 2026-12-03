@@ -724,8 +724,11 @@ prepare_table <- function(dt, selected_cols) {
   dt_subset
 }
 
-bump_version <- function(version_type = c("data", "panelapp", "igv", "genesymbol", "hpoid", "qcplot"), shared_rx) {
-  if (version_type == "data") {
+bump_version <- function(version_type = c("data", "panelapp", "igv", "genesymbol", "hpoid", "qcplot", "applied"), shared_rx) {
+  if (version_type == "applied") {
+    # shared_store$last_applied changed (Apply, raw filter Apply, Load Data)
+    shared_rx$applied_version(shared_rx$applied_version() + 1L)
+  } else if (version_type == "data") {
     shared_rx$data_version(shared_rx$data_version() + 1L)
   } else if (version_type == "panelapp") {
     shared_rx$panelapp_version(shared_rx$panelapp_version() + 1L)

@@ -17,7 +17,7 @@ process_sv_data(
 \item{svs_vcf}{Path to gzipped SV VCF (.vcf.gz)}
 
 \item{pedigree_data}{data.table with columns sample_id, kinship, code.
-code (1..N, proband = 1) is the per-sample column suffix (GT_<code>, ...)}
+code (1..N, proband = 1) is the per-sample column suffix (GT_\if{html}{\out{<code>}}, ...)}
 
 \item{svs_vcf_cohort}{Optional cohort VCF (currently unused; reserved)}
 

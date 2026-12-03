@@ -50,11 +50,34 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         showNotification("No data available to save. Please load datasets in the Home tab.", type = "error")
         return()
       }
-      if (save_session_data(input, input$session_name, sessions_dir(), snvs_data, svs_data, phenos(), shared_store$samples, shared_store$sticky_work_dir)) {
+      # Only a consistent snapshot is saved: the filter on screen must be the last applied one
+      prep <- prepare_session_save(input, phenos(), shared_store)
+      if (!prep$ok) {
+        log_info(sprintf("[filtServer] %s", prep$message))
+        showNotification(prep$message, type = "warning", duration = NULL)
+        return()
+      }
+      if (save_session_data(input, input$session_name, sessions_dir(), snvs_data, svs_data, phenos(), shared_store$samples, shared_store$sticky_work_dir,
+                            provenance = prep$provenance)) {
         sessions(list_files(sessions_dir()))
         message("Session saved. It will appear in the list automatically.")
         showNotification(sprintf("Session '%s' saved.", input$session_name), type = "message")
       }
+    })
+
+    # Shown next to Apply when the table on screen does not belong to the
+    # filter on screen (also the reason Save would be declined).
+    filter_state_hash <- debounce(reactive({
+      shared_rx$data_version()
+      tryCatch(current_filter_hash(input, phenos(), shared_store), error = function(e) NA_character_)
+    }), 500)
+    output$apply_state <- renderUI({
+      shared_rx$applied_version()
+      current <- filter_state_hash()
+      if (is.null(shared_store$original_data[["SNV"]]) || is.na(current)) return(NULL)
+      state <- unapplied_state(current, shared_store$last_applied)
+      if (is.null(state)) return(NULL)
+      tags$span(class = "text-warning", style = "font-weight: bold;", state$indicator)
     })
 
     observeEvent(input$btn_load_session, {
@@ -75,6 +98,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         updating_filters_programmatically(TRUE)
         update_filters_params(loaded$filters, session)
         notify_unknown_panel_lists(loaded$filters, sprintf("Session '%s'", input$available_sessions))
+        notify_session_provenance(input$available_sessions, file.path(sessions_dir(), input$available_sessions), shared_store)
         shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
         phenos(c(loaded$filters[["HPO_Terms"]]))
 
@@ -209,6 +233,11 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         cat("filtered:", paste(col_order_filtered, collapse = ", "), "\n")
         stop("Column order changed after filtering!")
       }
+      shared_store$last_applied <- provenance_after_filter(filter_table, filters, panel_app_genes, allele_counts_dt,
+                                                           filtered_data$snv, filtered_data$sv, context = "filtServer",
+                                                           source = "filter_tab")
+      bump_version(version_type = "applied", shared_rx = shared_rx)
+      notify_session_output(shared_store)
 
       snv_status <- sprintf("Filtered SNV: %s / %s", nrow(shared_store$data_for_data[["SNV"]]), nrow(shared_store$original_data[["SNV"]]))
       sv_status <- sprintf("SV: %s / %s", nrow(shared_store$data_for_data[["SV"]]), nrow(shared_store$original_data[["SV"]]))

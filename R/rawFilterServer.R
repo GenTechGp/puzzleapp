@@ -112,6 +112,11 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
         cat("filtered:", paste(col_order_filtered, collapse = ", "), "\n")
         stop("Column order changed after filtering!")
       }
+      shared_store$last_applied <- provenance_after_filter(filter_table, filters, panel_app_genes, allele_counts_dt,
+                                                           filtered_data$snv, filtered_data$sv, context = "rawFilterServer",
+                                                           source = "raw_filter_tab")
+      bump_version(version_type = "applied", shared_rx = shared_rx)
+      notify_session_output(shared_store)
       showNotification(sprintf("snvs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SNV"]])), type = "message")
       showNotification(sprintf("svs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SV"]])), type = "message")
 

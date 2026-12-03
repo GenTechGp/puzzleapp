@@ -390,7 +390,7 @@ selectFiltersUI <- function(id) {
       column(1, actionButton(ns("btn_reset"), "Reset all filters", class = "btn-secondary")),
       column(1, actionButton(ns("btn_apply_filters"), "Apply filters", class = "btn-primary")),
       column(5, textOutput(ns("num_variants_after_filtering"))),
-      column(5)
+      column(5, uiOutput(ns("apply_state")))
     ),
     br(),
     header_UI(ns),

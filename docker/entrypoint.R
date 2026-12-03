@@ -3,15 +3,20 @@ suppressPackageStartupMessages(library(puzzleapp))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 1) {
-  stop("Usage: <preprocess|pipeline|webapp|cohort-counts> [args...]   (webapp [port] [host])")
+  stop("Usage: <preprocess|pipeline|webapp|cohort-counts> [args...]   (preprocess <config.yaml> [--no-md5]; webapp [port] [host])")
 }
 subcommand <- args[1]
 rest <- args[-1]
 
 switch(subcommand,
   preprocess = {
-    if (length(rest) < 1) stop("Usage: preprocess <config.yaml>")
-    run_preprocess(config_yaml = rest[1])
+    # --no-md5: do not write the <tsv>.md5 sidecars used for provenance
+    # (existing ones are left in place, with a warning)
+    usage <- "Usage: preprocess <config.yaml> [--no-md5]"
+    flags <- rest[startsWith(rest, "--")]
+    rest  <- rest[!startsWith(rest, "--")]
+    if (length(rest) != 1 || any(flags != "--no-md5")) stop(usage)
+    run_preprocess(config_yaml = rest[1], write_md5 = !("--no-md5" %in% flags))
   },
   pipeline = {
     if (length(rest) < 2) stop("Usage: pipeline <config.yaml> <filter_table.tsv> [output_dir]")

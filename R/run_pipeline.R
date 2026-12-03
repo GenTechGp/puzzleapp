@@ -116,6 +116,12 @@ run_pipeline <- function(
     log_gene_symbol_overlap(snv_data, sv_data, panel_app_genes, phenotype_data),
     error = function(e) log_warn(sprintf("[pipeline] gene symbol overlap report failed: %s", conditionMessage(e)))
   )
+  provenance_after_load(
+    reference_paths = list(panel_app = dep$panel_app, vep_consequences = dep$vep_consequences,
+                           phenotype_data = dep$phenotype_data, svlog_db = cfg$paths$svlog_db),
+    case_paths = list(snvs_tsv = cfg$paths$snvs_tsv, svs_tsv = cfg$paths$svs_tsv),
+    pedigree = samples_list, config_path = config_yaml, context = "pipeline"
+  )
 
   filtered_data <- puzzlecore_variant_filter(
     snv_data = snv_data,
@@ -131,6 +137,8 @@ run_pipeline <- function(
   )
   result_snv <- filtered_data$snv
   result_sv <- filtered_data$sv
+  provenance_after_filter(NULL, filters, panel_app_genes, allele_counts_dt,
+                          result_snv, result_sv, context = "pipeline")
 
   # Log typed genes that match no variant; must never stop the pipeline
   tryCatch(

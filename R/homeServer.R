@@ -70,6 +70,8 @@ home_server <- function(id, shared_store, shared_rx) {
           return()
         }
         config <- yaml::read_yaml(yml_path)
+        # For provenance only: the fields it fills can still be edited before Load Data
+        shared_store$config_path <- yml_path
 
         samples <- sanitise_samples(config$samples)
         # Update reactiveVal to pre-fill sample inputs
@@ -219,6 +221,16 @@ home_server <- function(id, shared_store, shared_rx) {
         log_gene_symbol_overlap(collected$snvs_data, collected$svs_data, collected$panel_app_data, collected$phenotype_data),
         error = function(e) log_warn(sprintf("[HomeServer] gene symbol overlap report failed: %s", conditionMessage(e)))
       )
+      # The paths collect_inputs() read, not the YAML's: fields can be edited after Load Config
+      shared_store$provenance_inputs <- provenance_after_load(
+        reference_paths = list(panel_app = input$panel_app, vep_consequences = shared_store$vep_consequences_path,
+                               phenotype_data = input$phenotype_data, svlog_db = paths$svlog_db),
+        case_paths = list(snvs_tsv = input$snvs_tsv, svs_tsv = input$svs_tsv),
+        pedigree = collected$samples, config_path = shared_store$config_path, context = "HomeServer"
+      )
+      shared_store$last_applied <- NULL   # belong to the previous data, if any
+      shared_store$session_check <- NULL
+      bump_version(version_type = "applied", shared_rx = shared_rx)
       custom_genome <- NULL
       igv_genome_name <- input$igv_genome
       use_custom_genome <- FALSE

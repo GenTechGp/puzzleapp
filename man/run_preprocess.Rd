@@ -4,7 +4,7 @@
 \alias{run_preprocess}
 \title{Preprocess SNV/SV VCFs using a YAML config that already defines output TSV paths}
 \usage{
-run_preprocess(config_yaml, validate = TRUE, verbose = TRUE)
+run_preprocess(config_yaml, validate = TRUE, verbose = TRUE, write_md5 = TRUE)
 }
 \arguments{
 \item{config_yaml}{Path to the YAML configuration file.}
@@ -12,11 +12,14 @@ run_preprocess(config_yaml, validate = TRUE, verbose = TRUE)
 \item{validate}{Logical; if TRUE (default) perform strict key checks.}
 
 \item{verbose}{Logical; print progress messages (default TRUE).}
+
+\item{write_md5}{Logical; write an md5 sidecar next to each TSV (default TRUE).}
 }
 \value{
 Invisibly returns a list with elements:
 $snv_path (written SNV TSV or NULL),
 $sv_path (written SV TSV or NULL),
+$snv_md5, $sv_md5 (md5 written to the sidecar, or NA),
 $snv_dt (data.table or NULL),
 $sv_dt (data.table or NULL),
 $snvs_cohort_counts (cohort carrier-count table path or NA)
@@ -45,6 +48,13 @@ svlog_db:     /abs/path/to/svlog_db.tsv             # optional (SVlog database)
 
 snvs_tsv and svs_tsv may instead end in .tsv.gz; fwrite() will compress the
 output and fread() will decompress it transparently on read, saving disk space.
+
+Each written TSV gets an md5 sidecar next to it (the TSV path plus \code{.md5},
+in \code{md5sum} format), so the app and run_pipeline() can record the data's md5 in their
+provenance without hashing a large file. An existing sidecar is replaced,
+with a warning; with write_md5 = FALSE it is left in place, with a warning
+(it predates the new TSV, so provenance ignores it). If the sidecar cannot
+be written, a message says so and preprocessing carries on.
 
 snvs_cohort_counts is a tab-separated table (.tsv or .tsv.gz) with a header
 holding CHROM, POS, REF, ALT and N_Cohort, one row per allele. Build it from a

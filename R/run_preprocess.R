@@ -22,6 +22,13 @@
 #' snvs_tsv and svs_tsv may instead end in .tsv.gz; fwrite() will compress the
 #' output and fread() will decompress it transparently on read, saving disk space.
 #'
+#' Each written TSV gets an md5 sidecar next to it (the TSV path plus `.md5`,
+#' in `md5sum` format), so the app and run_pipeline() can record the data's md5 in their
+#' provenance without hashing a large file. An existing sidecar is replaced,
+#' with a warning; with write_md5 = FALSE it is left in place, with a warning
+#' (it predates the new TSV, so provenance ignores it). If the sidecar cannot
+#' be written, a message says so and preprocessing carries on.
+#'
 #' snvs_cohort_counts is a tab-separated table (.tsv or .tsv.gz) with a header
 #' holding CHROM, POS, REF, ALT and N_Cohort, one row per allele. Build it from a
 #' cohort VCF with the script at
@@ -37,16 +44,19 @@
 #' @param config_yaml Path to the YAML configuration file.
 #' @param validate Logical; if TRUE (default) perform strict key checks.
 #' @param verbose Logical; print progress messages (default TRUE).
+#' @param write_md5 Logical; write an md5 sidecar next to each TSV (default TRUE).
 #' @return Invisibly returns a list with elements:
 #'   $snv_path (written SNV TSV or NULL),
 #'   $sv_path (written SV TSV or NULL),
+#'   $snv_md5, $sv_md5 (md5 written to the sidecar, or NA),
 #'   $snv_dt (data.table or NULL),
 #'   $sv_dt (data.table or NULL),
 #'   $snvs_cohort_counts (cohort carrier-count table path or NA)
 #' @export
 run_preprocess <- function(config_yaml,
                        validate = TRUE,
-                       verbose  = TRUE) {
+                       verbose  = TRUE,
+                       write_md5 = TRUE) {
   yaml_path <- config_yaml
   if (!requireNamespace("yaml", quietly = TRUE)) {
     stop("Package 'yaml' is required.")
@@ -123,6 +133,8 @@ run_preprocess <- function(config_yaml,
   result <- list(
     snv_path = NULL,
     sv_path = NULL,
+    snv_md5 = NA_character_,
+    sv_md5 = NA_character_,
     snv_dt = NULL,
     sv_dt = NULL,
     snvs_cohort_counts = snvs_cohort_counts,
@@ -160,6 +172,7 @@ run_preprocess <- function(config_yaml,
     result$snv_path <- snvs_tsv
     result$snv_dt <- snv_dt
     if (verbose) message("[preprocess] Wrote SNV TSV: ", snvs_tsv)
+    result$snv_md5 <- update_md5_sidecar(snvs_tsv, write = write_md5, verbose = verbose)
   }
 
   # SV preprocessing (only if both VCF and TSV path provided)
@@ -180,6 +193,7 @@ run_preprocess <- function(config_yaml,
     result$sv_path <- svs_tsv
     result$sv_dt <- sv_dt
     if (verbose) message("[preprocess] Wrote SV TSV: ", svs_tsv)
+    result$sv_md5 <- update_md5_sidecar(svs_tsv, write = write_md5, verbose = verbose)
   }
 
   # generate coverage and vaf qc plots html paths

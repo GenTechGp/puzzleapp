@@ -437,47 +437,83 @@ update_custom_alleles <- function(search_params, session) {
   }
 }
 
-save_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_data, phenos, samples, sticky) {
-  session_dir <- sprintf("%s", sessions_dir)
-  create_safe_dir(session_dir, sticky = sticky)
+# A saved session is exactly these files, always written together.
+SESSION_FILES <- c("filters.tsv", "flagged_rows_snvs_data.tsv", "flagged_rows_svs_data.tsv", "provenance.json")
 
-  session_dir <- sprintf("%s/%s", sessions_dir, session_name)
+# Session names become folder names. A leading "." is reserved for the hidden
+# folders used while saving (the session list does not show them).
+valid_session_name <- function(name) {
+  is.character(name) && length(name) == 1 && !is.na(name) && nzchar(trimws(name)) &&
+    !grepl("[/\\\\]", name) && !startsWith(name, ".")
+}
+
+# Rows the user flagged (PRIORITY or NOTES set); an empty table with the same
+# columns when there are none, so the file is always written.
+flagged_rows_table <- function(data) {
+  if (is.null(data) || !all(c("ID", "PRIORITY", "NOTES") %in% names(data))) {
+    return(data.table(ID = character(0), PRIORITY = numeric(0), NOTES = character(0)))
+  }
+  data[PRIORITY != 0 | NOTES != "", .(ID, PRIORITY, NOTES)]
+}
+
+# Write all SESSION_FILES into dir; stops if any is missing afterwards.
+write_session_files <- function(dir, filters_dt, snvs_data, svs_data, provenance) {
+  fwrite(filters_dt, file.path(dir, "filters.tsv"), sep = "\t", quote = FALSE, col.names = FALSE)
+  fwrite(flagged_rows_table(snvs_data), file.path(dir, "flagged_rows_snvs_data.tsv"), sep = "\t", quote = FALSE, col.names = TRUE)
+  fwrite(flagged_rows_table(svs_data), file.path(dir, "flagged_rows_svs_data.tsv"), sep = "\t", quote = FALSE, col.names = TRUE)
+  write_session_provenance(dir, provenance)
+  missing <- SESSION_FILES[!file.exists(file.path(dir, SESSION_FILES))]
+  if (length(missing) > 0) stop("not written: ", paste(missing, collapse = ", "))
+  invisible(dir)
+}
+
+# Save a session as one consistent snapshot: the current filter (which
+# prepare_session_save() has checked is the last applied one), both flagged-row
+# tables and provenance (from prepare_session_save()). All files are written to
+# a hidden folder next to the session and then swapped in, so a failed save
+# leaves no partial session and keeps the previous version of a re-saved one.
+# Returns TRUE when saved; otherwise shows an error and returns FALSE.
+save_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_data, phenos, samples, sticky,
+                              provenance) {
+  fail <- function(why) {
+    log_error(sprintf("[filtServer] Session '%s' not saved: %s", session_name, why))
+    showNotification(sprintf("Session not saved: %s.", why), type = "error", duration = NULL)
+    FALSE
+  }
+  if (!valid_session_name(session_name)) {
+    return(fail("give it a name that does not start with '.' and contains no '/' or '\\'"))
+  }
+  if (is.null(provenance)) return(fail("its provenance is missing"))
+  create_safe_dir(sessions_dir, sticky = sticky)
+  session_dir <- file.path(sessions_dir, session_name)
   log_info(sprintf("[filtServer] Saving session: %s", session_name))
 
-  session_dir <- create_safe_dir(session_dir, sticky = FALSE)
-
-  # Capture current filter states
   filters_dt <- capture_filters(input, phenos, samples, flag_save_samples=TRUE, flag_save_hpo_panelapp=TRUE, flag_save_presaved_filter=TRUE)
 
-  # Save filter tables try catch
-  tryCatch({
-    fwrite(filters_dt, file = file.path(session_dir, "filters.tsv"), sep = "\t", quote = FALSE, col.names = FALSE)
-  }, error = function(e) {
-    log_error(sprintf("[filtServer] Failed to save filters: %s", e$message))
-    showNotification(sprintf("Failed to save filters: %s", e$message), type = "error")
-    # return 
-    return()
-  })
+  tag <- sprintf("%s-%s", Sys.getpid(), format(Sys.time(), "%Y%m%d%H%M%OS3"))
+  tmp <- file.path(sessions_dir, sprintf(".%s.saving-%s", session_name, tag))
+  old <- file.path(sessions_dir, sprintf(".%s.old-%s", session_name, tag))
+  # Remove the temporary folders; the previous version only once a session is in place
+  on.exit({
+    unlink(tmp, recursive = TRUE)
+    if (dir.exists(session_dir)) unlink(old, recursive = TRUE)
+  }, add = TRUE)
 
-  # Save flagged rows if any
-  save_flagged_rows <- function(data, data_type) {
-    if (!is.null(data) && all(c("PRIORITY", "NOTES") %in% colnames(data))) {
-      tryCatch({
-        fwrite(data[PRIORITY != 0 | NOTES != "", .(ID, PRIORITY, NOTES)], file = file.path(session_dir, sprintf("flagged_rows_%s.tsv", data_type)), sep = "\t", quote = FALSE, col.names = TRUE)
-      }, error = function(e) {
-        log_error(sprintf("[filtServer] Failed to save flagged rows for %s: %s", data_type, e$message))
-        showNotification(sprintf("Failed to save flagged rows for %s: %s", data_type, e$message), type = "error")
-        return(NULL)
-      })
-      cat(sprintf("Flagged rows for %s saved to %s\n", data_type, file.path(session_dir, sprintf("flagged_rows_%s.tsv", data_type))))
-    } else {
-      cat(sprintf("No PRIORITY or NOTES column in %s data. Skipping flagged rows save.\n", data_type))
-    }
+  written <- tryCatch({
+    if (!dir.create(tmp)) stop("cannot create ", tmp)
+    write_session_files(tmp, filters_dt, snvs_data, svs_data, provenance)
+    TRUE
+  }, error = function(e) conditionMessage(e))
+  if (!isTRUE(written)) return(fail(written))
+
+  if (dir.exists(session_dir) && !file.rename(session_dir, old)) {
+    return(fail(sprintf("cannot replace the existing session folder %s", session_dir)))
   }
-  save_flagged_rows(snvs_data, "snvs_data")
-  save_flagged_rows(svs_data, "svs_data")
-
-  return(TRUE)
+  if (!file.rename(tmp, session_dir)) {
+    if (dir.exists(old)) file.rename(old, session_dir)  # put the previous version back
+    return(fail(sprintf("cannot move the new session into place at %s", session_dir)))
+  }
+  TRUE
 }
 
 save_filters <- function(input, phenos, file_path, samples, sticky) {
