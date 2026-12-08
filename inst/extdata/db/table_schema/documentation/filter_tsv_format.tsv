@@ -4,7 +4,7 @@ Custom_Allele_Counts	No	Custom allele counts		LRS00037-00-PB-03:;LRS00037-01-PB-
 PanelApp_Genes	No	Restrict analysis to genes defined in selected PanelApp lists. List names must exist in the loaded PanelApp snapshot (exact spelling), otherwise filtering stops with an error		Additional findings_Adult;Alagille syndrome;Aminoacidopathy
 Custom_Genes	No	User-defined list of genes to include in filtering		SHOX2; SNTA1; SOD2; TCAP; TGFB3; TTL; UQCRFS1
 Treat_Negative	No	Reverse the filtering logic and exclude any variants in the genes lists selected by the user.	FALSE	TRUE
-Inheritance_PanelApp_Gene	No	Apply selected mode of inheritance to PanelApp genes	FALSE	TRUE
+Inheritance_PanelApp_Gene	No	Drop genes whose PanelApp mode of inheritance on the selected lists does not fit the Inheritance model (Dominant/De Novo: monoallelic or both; Homozygous Recessive and Compound Heterozygous: biallelic or both; X-Linked Recessive: X-linked). Genes with no known inheritance pass: custom genes on no selected list, and Unknown or Other ones. A custom gene on a selected list follows that list. No effect with Treat_Negative	FALSE	TRUE
 Substract_PanelApp_Gene_Lists	No	PanelApp gene lists to be subtracted from the analysis. List names must exist in the loaded PanelApp snapshot (exact spelling), otherwise filtering stops with an error		Achromatopsia;Alternating Hemiplegia and Hemiplegic Migraine;Bardet Biedl syndrome
 Substract_PanelApp_Genes	No	Individual PanelApp genes to exclude		SLC4A4; TBX20; TBX5; TNNI3K; TRIM63; VCL
 HPO_Terms	No	Human Phenotype Ontology (HPO) terms used for phenotype-driven prioritisation (annotation only, not used for filtering).		HP:0100022; HP:0100023

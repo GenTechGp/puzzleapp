@@ -279,3 +279,93 @@ test_that("load_session_data leaves sessions that store VEP terms unchanged", {
   loaded <- puzzleapp:::load_session_data(NULL, "s1", dir, NULL, NULL, vep_consequences = vc)
   expect_identical(loaded$filters$SNV_Annotation, "stop_gained;missense_variant")
 })
+
+# =============================================================================
+# PanelApp inheritance gating (Inheritance_PanelApp_Gene) keeps genes with no
+# known inheritance: custom genes, Unknown/Other/blank (BUG-12)
+# =============================================================================
+
+test_that("inheritance_gate_drops drops only recognised inheritance that does not fit", {
+  v <- c(MONO = "MONOALLELIC", BI = "BIALLELIC", BOTH = "BOTH monoallelic and biallelic",
+         BOTHSEV = "BOTH monoallelic and biallelic (but BIALLELIC mutations cause a more SEVERE disease form)",
+         XL = "X-LINKED: hemizygous mutation in males", MITO = "MITOCHONDRIAL",
+         UNK = "Unknown", OTHER = "Other", BLANK = "", NAV = NA,
+         BI_MONO = "BIALLELIC;MONOALLELIC", BI_UNK = "BIALLELIC;Unknown")
+  dropped <- function(model) names(v)[puzzleapp:::inheritance_gate_drops(unname(v), model)]
+  expect_setequal(dropped("Dominant/De Novo"), c("BI", "XL", "MITO", "BI_UNK"))
+  expect_setequal(dropped("Homozygous Recessive"), c("MONO", "XL", "MITO"))
+  expect_setequal(dropped("Compound Heterozygous"), c("MONO", "XL", "MITO"))
+  expect_setequal(dropped("X-Linked Recessive"), c("MONO", "BI", "BOTH", "BOTHSEV", "MITO", "BI_MONO", "BI_UNK"))
+  for (m in list("Custom", "", NULL)) expect_length(dropped(m), 0)
+})
+
+bug12_pa <- function() {
+  data.table(
+    Entity_Name = c("DOM1", "REC1", "BOTH1", "XL1", "UNK1", "OTH1", "BLANK1", "MITO1", "REC2", "REC3"),
+    Sources = "Green", Level4 = c(rep("Panel A", 9), "Panel B"),
+    Model_Of_Inheritance = c("MONOALLELIC", "BIALLELIC", "BOTH monoallelic and biallelic",
+                             "X-LINKED: hemizygous mutation in males", "Unknown", "Other", NA,
+                             "MITOCHONDRIAL", "BIALLELIC", "BIALLELIC")
+  )
+}
+
+# a het (/1) and a hom (/2) proband variant per gene; CUST1 is on no list,
+# OFF1 is neither listed nor typed
+bug12_snvs <- function() {
+  g <- c(bug12_pa()$Entity_Name, "CUST1", "OFF1")
+  data.table(ID = paste0(rep(g, each = 2), "/", 1:2), CHROM = "chrX", POS = seq_len(2 * length(g)),
+             GENE_SYMBOL = rep(g, each = 2), alt_allele_count_1 = rep(1:2, length(g)),
+             AF = NA_real_, VEP_CONSEQUENCE = "missense_variant")
+}
+
+# kept IDs; the allele table sets no genotype rule, so only the gene list and
+# gating (with its proband allele rule) filter
+bug12_filter <- function(inheritance, gating, panels = "Panel A", custom = "CUST1;REC2", negative = FALSE, sex = "male") {
+  kv <- c(Inheritance = inheritance, PanelApp_Genes = panels, Custom_Genes = custom,
+          Treat_Negative = toupper(negative), Inheritance_PanelApp_Gene = toupper(gating))
+  kv <- kv[nzchar(kv)]
+  f <- puzzlecore_parse_filter_table(data.table(V1 = names(kv), V2 = unname(kv)))$snv_filters
+  ped <- data.frame(sample_id = "P", kinship = "proband", status = "affected", sex = sex, code = 1)
+  puzzleapp:::filter_dataset(bug12_snvs(), f, pedigree = ped,
+                             allele_tab = data.frame(sample_id = "P", allele_count = ""),
+                             panel_app_genes = bug12_pa(), vep_consequences = NULL, phenotype_data = NULL)$ID
+}
+ids <- function(genes, alleles = 1:2) as.vector(outer(genes, alleles, paste, sep = "/"))
+
+test_that("gating keeps custom and no-inheritance genes, drops genes that do not fit", {
+  listed <- c("DOM1", "REC1", "BOTH1", "XL1", "UNK1", "OTH1", "BLANK1", "MITO1", "REC2")
+  passing <- c("UNK1", "OTH1", "BLANK1", "CUST1")
+  expect_setequal(bug12_filter("Dominant/De Novo", FALSE), ids(c(listed, "CUST1")))
+  # REC2 is also typed as a custom gene: its list inheritance (BIALLELIC) applies
+  expect_setequal(bug12_filter("Dominant/De Novo", TRUE), ids(c("DOM1", "BOTH1", passing)))
+  expect_setequal(bug12_filter("Homozygous Recessive", TRUE), ids(c("REC1", "BOTH1", "REC2", passing), 2))
+  expect_setequal(bug12_filter("X-Linked Recessive", TRUE), ids(c("XL1", passing)))
+  expect_setequal(bug12_filter("X-Linked Recessive", TRUE, sex = "female"), ids(c("XL1", passing), 2))
+})
+
+test_that("gating without PanelApp lists keeps custom genes", {
+  expect_setequal(bug12_filter("Dominant/De Novo", TRUE, panels = ""), ids(c("CUST1", "REC2")))
+})
+
+test_that("gating still applies when no listed gene fits the model", {
+  # Panel B has only BIALLELIC REC3: gone under Dominant, with or without a custom gene
+  expect_setequal(bug12_filter("Dominant/De Novo", TRUE, panels = "Panel B", custom = "CUST1"), ids("CUST1"))
+  expect_length(bug12_filter("Dominant/De Novo", TRUE, panels = "Panel B", custom = ""), 0)
+})
+
+test_that("gating has no effect with Treat_Negative", {
+  off <- bug12_filter("Dominant/De Novo", FALSE, negative = TRUE)
+  expect_setequal(off, ids(c("REC3", "OFF1")))
+  expect_setequal(bug12_filter("Dominant/De Novo", TRUE, negative = TRUE), off)
+})
+
+test_that("Compound Heterozygous gating keeps genes with no list inheritance", {
+  dt <- data.table(GENE_SYMBOL = rep(c("BI", "MONO", "CUST", "NOLIST"), each = 2),
+                   INHERITANCE = rep(c("BIALLELIC", "MONOALLELIC", "", NA), each = 2),
+                   alt_allele_count_1 = 1L, GT_1 = c("1|0", "0|1"))
+  ped <- data.frame(kinship = "proband")
+  ch <- function(gating) unique(puzzleapp:::apply_compound_het(
+    copy(dt), ped, list(inheritance_filter = "Compound Heterozygous", inheritance_panelapp_gene = gating))$GENE_SYMBOL)
+  expect_setequal(ch(FALSE), c("BI", "MONO", "CUST", "NOLIST"))
+  expect_setequal(ch(TRUE), c("BI", "CUST", "NOLIST"))
+})

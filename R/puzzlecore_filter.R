@@ -229,40 +229,63 @@ match_data_gene_case <- function(genes, data_symbols) {
   genes
 }
 
-# Helper: Apply PanelApp inheritance + allele count gating
+# PanelApp inheritance gating (filter key Inheritance_PanelApp_Gene, GUI "Filter
+# panel app gene lists by mode of inheritance"). INHERITANCE is the first comma
+# field of PanelApp's Model_Of_Inheritance, joined with ";" per gene over the
+# selected lists by panelapp_filter(). A gene is dropped only when that value is
+# a recognised inheritance and none of it fits the model. Genes with nothing
+# recognised pass (BUG-12): custom genes on no selected list, and Unknown, Other
+# or blank ones. A custom gene that is also on a selected list is gated by the
+# list's inheritance.
+inheritance_recognised_pattern <- "MONOALLELIC|BIALLELIC|BOTH|X[[:space:]-]?linked|MITOCHONDRIAL"
+inheritance_fit_patterns <- c(
+  "Dominant/De Novo"      = "MONOALLELIC|BOTH",
+  "Homozygous Recessive"  = "BIALLELIC|BOTH",
+  "Compound Heterozygous" = "BIALLELIC|BOTH",
+  "X-Linked Recessive"    = "X[[:space:]-]?linked"
+)
+
+# TRUE where gating drops the gene under the model; all FALSE for a model
+# without gating
+inheritance_gate_drops <- function(inheritance, model) {
+  if (is.null(model) || !(model %in% names(inheritance_fit_patterns))) return(rep(FALSE, length(inheritance)))
+  inheritance[is.na(inheritance)] <- ""
+  grepl(inheritance_recognised_pattern, inheritance, ignore.case = TRUE) &
+    !grepl(inheritance_fit_patterns[[model]], inheritance, ignore.case = TRUE)
+}
+
+# Helper: PanelApp inheritance gating + proband allele count, for Dominant/De
+# Novo, Homozygous Recessive and X-Linked Recessive (Compound Heterozygous is
+# gated in apply_compound_het()). genes is panelapp_filter()'s gene table.
 apply_inheritance_panelapp_gene <- function(filters, genes, pedigree) {
-  # Bare-minimum logic for Dominant/De Novo
   if (!isTRUE(filters$inheritance_panelapp_gene)) return(NULL)
-  if (is.null(filters$inheritance_filter)) return(NULL)
-  
-  if (filters$inheritance_filter == "Dominant/De Novo") {
-    # using GENE_SYMBOL because INHERITANCE is not yet merged into data at this point
-    dom_genes <- genes[grepl("MONOALLELIC|BOTH", INHERITANCE, ignore.case = TRUE), GENE_SYMBOL]
-    if (length(dom_genes) == 0) return(NULL)
-    return(sprintf("(GENE_SYMBOL %%in%% c('%s') & alt_allele_count_1 >= 1)", paste(escape_expr_value(dom_genes), collapse = "','")))
-  }
-  
-  if (filters$inheritance_filter == "Homozygous Recessive") {
-    rec_genes <- genes[grepl("BIALLELIC|BOTH", INHERITANCE, ignore.case = TRUE), GENE_SYMBOL]
-    if (length(rec_genes) == 0) return(NULL)
-    return(sprintf("(GENE_SYMBOL %%in%% c('%s') & alt_allele_count_1 == 2)", paste(escape_expr_value(rec_genes), collapse = "','")))
+  model <- filters$inheritance_filter
+  if (is.null(model) || !(model %in% c("Dominant/De Novo", "Homozygous Recessive", "X-Linked Recessive"))) return(NULL)
+  if (isTRUE(filters$treat_negative)) {
+    log_info("[filtServer][filter_dataset] PanelApp inheritance gating has no effect with Treat_Negative: the kept genes are not on the selected lists")
+    return(NULL)
   }
 
-  if (filters$inheritance_filter == "X-Linked Recessive") {
-    x_genes <- genes[grepl("X[[:space:]-]?linked", INHERITANCE, ignore.case = TRUE), GENE_SYMBOL]
-    if (length(x_genes) == 0) return(NULL)
-    # check if proband is male or female
+  if (model == "Dominant/De Novo") {
+    allele_rule <- "alt_allele_count_1 >= 1"
+  } else if (model == "Homozygous Recessive") {
+    allele_rule <- "alt_allele_count_1 == 2"
+  } else {
     proband <- pedigree[pedigree$kinship == "proband", ]
     proband_sex <- normalise_pedigree_value(proband$sex, v_sexes)
     if (proband_sex == "male") {
-      return(sprintf("(GENE_SYMBOL %%in%% c('%s') & alt_allele_count_1 >= 1)", paste(escape_expr_value(x_genes), collapse = "','")))
-    }
-    if (proband_sex != "female") {
+      allele_rule <- "alt_allele_count_1 >= 1"
+    } else if (proband_sex == "female") {
+      allele_rule <- "alt_allele_count_1 == 2"
+    } else {
       stop(xl_missing_sex_message(proband$sample_id, proband$sex))
     }
-    return(sprintf("(GENE_SYMBOL %%in%% c('%s') & alt_allele_count_1 == 2)", paste(escape_expr_value(x_genes), collapse = "','")))
   }
-  return(NULL)
+
+  # using GENE_SYMBOL because INHERITANCE is not yet merged into data at this point
+  drop_genes <- genes[inheritance_gate_drops(INHERITANCE, model), GENE_SYMBOL]
+  if (length(drop_genes) == 0) return(sprintf("(%s)", allele_rule))
+  sprintf("(!(GENE_SYMBOL %%in%% c('%s')) & %s)", paste(escape_expr_value(drop_genes), collapse = "','"), allele_rule)
 }
 
 # Generic filter function for SNVs and SVs
@@ -295,7 +318,7 @@ filter_dataset <- function(data, filters, pedigree, allele_tab, panel_app_genes,
     filter_expression <- add_filter_condition(filter_expression, panelapp_filter_condition)
     global_filters_expression <- add_filter_condition(global_filters_expression, panelapp_filter_condition)
 
-    # Apply PanelApp inheritance + proband allele-count gating (Dominant/De Novo)
+    # Apply PanelApp inheritance + proband allele-count gating
     inheritance_pa_condition <- apply_inheritance_panelapp_gene(filters, genes, pedigree)
     filter_expression <- add_filter_condition(filter_expression, inheritance_pa_condition)
     global_filters_expression <- add_filter_condition(global_filters_expression, inheritance_pa_condition)
@@ -907,10 +930,12 @@ apply_compound_het <- function(all_filtered_data, pedigree, filters) {
   inheritance_type <- filters$inheritance_filter
   if (inheritance_type != "Compound Heterozygous" || nrow(all_filtered_data) == 0) return(all_filtered_data)
 
-  # If PanelApp inheritance gating is ON, restrict to Biallelic genes and proband hets
-  inheritance_panelapp_gene <- filters$inheritance_panelapp_gene
-  if (isTRUE(inheritance_panelapp_gene)) {
-    all_filtered_data <- all_filtered_data[grepl("Biallelic", INHERITANCE, ignore.case = TRUE) & alt_allele_count_1 == 1]
+  # If PanelApp inheritance gating is ON, drop genes whose inheritance on the
+  # selected lists is not biallelic (see inheritance_gate_drops()) and keep
+  # proband hets. Rows of genes on no selected list (custom genes that are not
+  # listed, no lists at all, Treat_Negative) have no INHERITANCE and pass.
+  if (isTRUE(filters$inheritance_panelapp_gene)) {
+    all_filtered_data <- all_filtered_data[!inheritance_gate_drops(INHERITANCE, "Compound Heterozygous") & alt_allele_count_1 == 1]
   }
 
   is_trio <- sum(pedigree$kinship %in% c("mother", "father")) == 2
