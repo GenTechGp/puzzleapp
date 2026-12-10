@@ -43,6 +43,25 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       updateSelectizeInput(session, "delete_sessions", choices = c("", sessions()), selected = "")
     })
 
+    # Save (after the check below, or after the user confirms overwriting a
+    # session from an older version). Flags of the loaded session that could not
+    # be placed are written back with the rest.
+    kept_flag_count <- function() sum(vapply(shared_store$unplaced_flags, NROW, integer(1)))
+    save_session <- function(name, provenance) {
+      carried <- shared_store$unplaced_flags
+      if (save_session_data(input, name, sessions_dir(), shared_store$original_data[["SNV"]], shared_store$original_data[["SV"]],
+                            phenos(), shared_store$samples, shared_store$sticky_work_dir,
+                            provenance = provenance, carried = carried)) {
+        sessions(list_files(sessions_dir()))
+        message("Session saved. It will appear in the list automatically.")
+        n_kept <- kept_flag_count()
+        showNotification(if (n_kept > 0)
+          sprintf("Session '%s' saved, with the %d flag(s) from the loaded session that could not be placed.", name, n_kept)
+          else sprintf("Session '%s' saved.", name), type = "message")
+      }
+    }
+    pending_save <- reactiveVal(NULL)
+
     observeEvent(input$btn_save_session, {
       snvs_data <- shared_store$original_data[["SNV"]]
       svs_data <- shared_store$original_data[["SV"]]
@@ -57,12 +76,29 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         showNotification(prep$message, type = "warning", duration = NULL)
         return()
       }
-      if (save_session_data(input, input$session_name, sessions_dir(), snvs_data, svs_data, phenos(), shared_store$samples, shared_store$sticky_work_dir,
-                            provenance = prep$provenance)) {
-        sessions(list_files(sessions_dir()))
-        message("Session saved. It will appear in the list automatically.")
-        showNotification(sprintf("Session '%s' saved.", input$session_name), type = "message")
+      # Overwriting a session whose flags were saved by ID only: ask first
+      name <- input$session_name
+      n_legacy <- if (valid_session_name(name) && !is.null(sessions_dir())) legacy_flag_count(file.path(sessions_dir(), name)) else 0L
+      if (n_legacy > 0) {
+        pending_save(list(name = name, provenance = prep$provenance))
+        n_on_rows <- sum(vapply(shared_store$original_data[c("SNV", "SV")], function(d) nrow(flagged_rows_table(d)), integer(1)))
+        text <- overwrite_session_prompt(name, n_legacy, shared_store$loaded_session, n_on_rows, kept_flag_count())
+        showModal(modalDialog(
+          title = "Overwrite a session saved by an older version?",
+          tagList(lapply(text, p)),
+          footer = tagList(modalButton("Cancel"), actionButton(ns("confirm_overwrite_session"), "OK, overwrite", class = "btn-warning")),
+          easyClose = FALSE
+        ))
+        return()
       }
+      save_session(name, prep$provenance)
+    })
+
+    observeEvent(input$confirm_overwrite_session, {
+      removeModal()
+      pending <- pending_save()
+      pending_save(NULL)
+      if (!is.null(pending)) save_session(pending$name, pending$provenance)
     })
 
     # Shown next to Apply when the table on screen does not belong to the
@@ -99,6 +135,9 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         update_filters_params(loaded$filters, session)
         notify_unknown_panel_lists(loaded$filters, sprintf("Session '%s'", input$available_sessions))
         notify_session_provenance(input$available_sessions, file.path(sessions_dir(), input$available_sessions), shared_store)
+        notify_session_flags(input$available_sessions, file.path(sessions_dir(), input$available_sessions), loaded$flags, shared_store)
+        shared_store$unplaced_flags <- lapply(loaded$flags, unplaced_flags)
+        shared_store$loaded_session <- input$available_sessions
         shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
         phenos(c(loaded$filters[["HPO_Terms"]]))
 
@@ -125,7 +164,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
             }
           })
         }
-        showNotification(sprintf("Session '%s' loaded.", input$available_sessions), type = "message")
+        # "loaded" is in the box notify_session_provenance() showed; it gets this Apply's result
         isolate({
           shinyjs::delay(500, shinyjs::click("btn_apply_filters"))
         })

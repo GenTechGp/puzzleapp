@@ -328,6 +328,17 @@ compare_file_record <- function(label, saved, current) {
   else sprintf("%s %s changed", label, fmt(current))
 }
 
+# Is a case file (key from PROVENANCE_CASE_LABELS) the one a session was saved
+# with? "unchanged", "changed", or "unknown" when the session has no provenance
+# or either side has no record of the file. saved: read_session_provenance();
+# inputs: the current provenance_inputs().
+case_file_status <- function(saved, inputs, key) {
+  s <- if (no_value(saved) || no_value(saved$inputs)) NULL else saved$inputs$case[[key]]
+  cur <- if (no_value(inputs)) NULL else inputs$case[[key]]
+  if (no_value(s) || no_value(cur)) return("unknown")
+  if (is.null(compare_file_record(key, s, cur))) "unchanged" else "changed"
+}
+
 # Up to `max` names, then "and N more".
 name_list <- function(x, max = 10) {
   if (length(x) <= max) return(paste(x, collapse = ", "))
@@ -401,20 +412,35 @@ compare_session_provenance <- function(saved, inputs, filter, filter_error = NUL
   list(differences = differences, unchanged = unchanged)
 }
 
-# The load notification, e.g. "Session 'x' (saved 2026-12-03 02:14 UTC,
+# The load notification, e.g. "Session 'x' loaded (saved 2026-12-03 02:14 UTC,
 # puzzleapp 0.2.5): differs now: gene set: 67 genes -> 66 genes (...).
-# Unchanged: software, case data, pedigree, ... The saved result is compared after Apply."
-session_provenance_message <- function(name, saved, cmp) {
+# Unchanged: software, case data, pedigree, ... Applying its filters to compare
+# the result with the saved one." The notification is shown again as the
+# result check moves on, and the last sentence follows state:
+#   "pending"       the load applies the session's filters next
+#   "waiting"       an Apply used other filter settings (e.g. before restored
+#                   custom allele counts landed): apply the session's filters
+#   "done"          result: compare_session_output()$message
+#   "uncomparable"  the session's filter could not be evaluated now
+# A session saved without a result says so whatever the state.
+session_provenance_message <- function(name, saved, cmp, state = "pending", result = NULL) {
   when <- format(as.POSIXct(saved$saved_at, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), "%Y-%m-%d %H:%M UTC")
-  head <- sprintf("Session '%s' (saved %s, puzzleapp %s)", name, when, saved$inputs$puzzleapp_version)
+  head <- sprintf("Session '%s' loaded (saved %s, puzzleapp %s)", name, when, saved$inputs$puzzleapp_version)
   body <- if (length(cmp$differences) == 0) {
     ": matches the current software, databases, data and filter."
   } else {
     sprintf(": differs now: %s. Unchanged: %s.", paste(cmp$differences, collapse = "; "),
             if (length(cmp$unchanged)) paste(cmp$unchanged, collapse = ", ") else "nothing")
   }
-  tail <- if (no_value(saved$output)) sprintf(" No result was recorded (%s).", saved$output_note %||% "unknown reason")
-          else " The saved result is compared after Apply."
+  tail <- if (no_value(saved$output)) {
+    sprintf(" No result was recorded (%s).", saved$output_note %||% "unknown reason")
+  } else switch(state,
+    pending = " Applying its filters to compare the result with the saved one.",
+    waiting = paste(" Not compared with the saved result yet: the last Apply used other filter settings.",
+                    "Apply the session's filters to compare."),
+    done = paste0(" Applied: ", result),
+    uncomparable = " The result cannot be compared with the saved one.",
+    stop("unknown state: ", state))
   paste0(head, body, tail)
 }
 

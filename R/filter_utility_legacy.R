@@ -447,20 +447,151 @@ valid_session_name <- function(name) {
     !grepl("[/\\\\]", name) && !startsWith(name, ".")
 }
 
-# Rows the user flagged (PRIORITY or NOTES set); an empty table with the same
-# columns when there are none, so the file is always written.
-flagged_rows_table <- function(data) {
-  if (is.null(data) || !all(c("ID", "PRIORITY", "NOTES") %in% names(data))) {
-    return(data.table(ID = character(0), PRIORITY = numeric(0), NOTES = character(0)))
+# ---------------------------------------------------------------------------
+# Flagged rows (PRIORITY / NOTES) in saved sessions
+# ---------------------------------------------------------------------------
+# A flag is saved with its variant (CHROM, POS, REF, ALT) as well as its ID, and
+# put back by the variant on load (BUG-14): an SNV ID carries the record's row
+# number in the VCF, so it changes when records are added, removed or reordered
+# (re-calling). The ID only breaks a tie between rows with the same variant.
+# Rows from files saved before this ("legacy" rows, no variant) are placed by
+# ID, as they always were. A flag that cannot be placed is kept and written
+# back when the session is saved again (shared_store$unplaced_flags).
+
+FLAG_KEY_COLS <- c("CHROM", "POS", "REF", "ALT")
+FLAG_FILE_COLS <- c("ID", FLAG_KEY_COLS, "PRIORITY", "NOTES")
+
+empty_flag_table <- function() {
+  data.table(ID = character(0), CHROM = character(0), POS = integer(0), REF = character(0),
+             ALT = character(0), PRIORITY = numeric(0), NOTES = character(0))
+}
+
+# Rows the user flagged (PRIORITY or NOTES set), as FLAG_FILE_COLS, followed by
+# carried: flags of the loaded session that could not be placed. An empty table
+# with the same columns when there are none, so the file is always written.
+flagged_rows_table <- function(data, carried = NULL) {
+  out <- empty_flag_table()
+  if (!is.null(data) && all(c("ID", "PRIORITY", "NOTES") %in% names(data))) {
+    flagged <- data[PRIORITY != 0 | NOTES != ""]
+    col <- function(name, as) as(if (name %in% names(flagged)) flagged[[name]] else rep(NA, nrow(flagged)))
+    out <- data.table(ID = as.character(flagged$ID), CHROM = col("CHROM", as.character), POS = col("POS", as.integer),
+                      REF = col("REF", as.character), ALT = col("ALT", as.character),
+                      PRIORITY = flagged$PRIORITY, NOTES = flagged$NOTES)
   }
-  data[PRIORITY != 0 | NOTES != "", .(ID, PRIORITY, NOTES)]
+  if (!is.null(carried) && nrow(carried) > 0) {
+    out <- rbind(out, carried[, FLAG_FILE_COLS, with = FALSE])
+  }
+  out
+}
+
+# A saved flagged-rows file as FLAG_FILE_COLS; NULL when there is no file.
+# Everything is read as text (CHROM "1" must stay "1"), then POS and PRIORITY
+# become numbers. A missing column or an empty value is NA: a row without
+# CHROM or POS (files from older versions, legacy rows written back) is placed
+# by ID; an empty allele only matches an empty allele in the data.
+read_flagged_rows <- function(path) {
+  if (!file.exists(path)) return(NULL)
+  dt <- fread(path, sep = "\t", header = TRUE, colClasses = "character", na.strings = NULL)
+  for (col in setdiff(FLAG_FILE_COLS, names(dt))) set(dt, j = col, value = rep(NA_character_, nrow(dt)))
+  dt <- dt[, FLAG_FILE_COLS, with = FALSE]
+  for (col in c(FLAG_KEY_COLS, "ID")) set(dt, i = which(dt[[col]] == ""), j = col, value = NA_character_)
+  set(dt, j = "POS", value = suppressWarnings(as.integer(dt$POS)))
+  set(dt, j = "PRIORITY", value = suppressWarnings(as.numeric(dt$PRIORITY)))
+  dt[]
+}
+
+# Where each saved flag goes in data. Returns flags with data_row (NA when not
+# placed), how and candidates (IDs of the rows with the variant, when several).
+# how: "variant"; "variant+ID" (several rows with the variant, the saved ID
+# picked one); "ID" (legacy row); "ambiguous" (several rows with the variant,
+# none with the saved ID); "not found"; "same row" (an earlier flag in the file
+# is already on that row).
+place_flags <- function(data, flags) {
+  flags <- copy(flags)
+  flags[, `:=`(flag_no = .I, data_row = NA_integer_, how = NA_character_, candidates = NA_character_)]
+  if (nrow(flags) == 0) return(flags)
+  rows <- data.table(ID = as.character(data$ID), data_row = seq_len(nrow(data)))
+  for (col in FLAG_KEY_COLS) {
+    v <- if (col %in% names(data)) data[[col]] else rep(NA, nrow(data))
+    set(rows, j = col, value = if (col == "POS") as.integer(v) else as.character(v))
+  }
+  # a missing allele (REF/ALT empty in the data when it was saved) matches a missing allele: joins match NA to NA
+  keyed <- flags[, !is.na(CHROM) & !is.na(POS)]
+
+  if (any(keyed)) {
+    hits <- rows[flags[keyed, .(flag_no, flag_id = ID, CHROM, POS, REF, ALT)],
+                 on = FLAG_KEY_COLS, nomatch = NULL, allow.cartesian = TRUE]
+    res <- hits[, {
+      if (.N == 1L) list(row = data_row, how = "variant", cand = NA_character_)
+      else {
+        pick <- data_row[which(ID == flag_id[1])]
+        cand <- paste(ID, collapse = ", ")
+        if (length(pick) == 1L) list(row = pick, how = "variant+ID", cand = cand)
+        else list(row = NA_integer_, how = "ambiguous", cand = cand)
+      }
+    }, by = flag_no]
+    flags[res, on = "flag_no", `:=`(data_row = i.row, how = i.how, candidates = i.cand)]
+    flags[keyed & is.na(how), how := "not found"]
+  }
+  if (any(!keyed)) {
+    flags[!keyed, data_row := rows$data_row[match(ID, rows$ID, incomparables = NA)]]
+    flags[!keyed, how := fifelse(is.na(data_row), "not found", "ID")]
+  }
+  taken <- !is.na(flags$data_row) & duplicated(flags$data_row)
+  flags[taken, `:=`(data_row = NA_integer_, how = "same row")]
+  flags[]
+}
+
+# Flags place_flags() could not place, as FLAG_FILE_COLS (to write back on save).
+unplaced_flags <- function(placed) {
+  if (is.null(placed)) return(NULL)
+  placed[is.na(data_row), FLAG_FILE_COLS, with = FALSE]
+}
+
+# Count the flags in a saved session whose flagged-rows files come from a version
+# before flags were saved with their variant (no CHROM/POS/REF/ALT columns).
+# 0 when the session has none, or does not exist.
+legacy_flag_count <- function(session_dir) {
+  n <- 0L
+  for (f in file.path(session_dir, c("flagged_rows_snvs_data.tsv", "flagged_rows_svs_data.tsv"))) {
+    if (!file.exists(f)) next
+    dt <- fread(f, sep = "\t", header = TRUE, colClasses = "character", na.strings = NULL)
+    if (!all(FLAG_KEY_COLS %in% names(dt))) n <- n + nrow(dt)
+  }
+  n
+}
+
+# Paragraphs of the pop-up before saving over session `name`, which has
+# n_legacy flags saved by row ID only (legacy_flag_count()). It says what
+# replaces them: the session on screen, loaded from session `loaded` (NULL when
+# none was loaded since Load Data), with n_on_rows flags on rows and n_kept kept
+# from the loaded session that could not be placed. The caution about flags
+# placed by ID only concerns the session's own flags, so only when loaded is name.
+overwrite_session_prompt <- function(name, n_legacy, loaded = NULL, n_on_rows = 0L, n_kept = 0L) {
+  head <- sprintf("Session '%s' was saved by an older version of puzzleapp, which recorded its %d flag(s) by row ID only.", name, n_legacy)
+  flags <- function(where) {
+    bits <- c(if (n_on_rows > 0) sprintf("%d flag(s) on %s, each saved with its variant (CHROM, POS, REF, ALT)", n_on_rows, where),
+              if (n_kept > 0) sprintf("%d kept that could not be placed", n_kept))
+    if (length(bits) == 0) "no flags" else paste(bits, collapse = ", and ")
+  }
+  keep <- sprintf("Cancel and save under a new name to keep '%s'.", name)
+  if (identical(loaded, name)) {
+    c(sprintf("%s Saving replaces them with %s.", head, if (n_on_rows > 0) paste("the", flags("the rows now")) else flags("")),
+      paste("If the variants were re-called since that session was saved, flags placed by ID may be on the wrong rows.",
+            "Check them first, or Cancel and save under a new name to keep the original."))
+  } else if (!is.null(loaded)) {
+    c(sprintf("%s Saving replaces it with what is on screen now (loaded from session '%s'): %s.", head, loaded, flags("rows")), keep)
+  } else {
+    c(sprintf("%s Saving replaces it with what is on screen now: the filters and %s.", head, flags("rows")), keep)
+  }
 }
 
 # Write all SESSION_FILES into dir; stops if any is missing afterwards.
-write_session_files <- function(dir, filters_dt, snvs_data, svs_data, provenance) {
+# carried: list(SNV, SV) of flags kept from the loaded session (unplaced_flags()).
+write_session_files <- function(dir, filters_dt, snvs_data, svs_data, provenance, carried = NULL) {
   fwrite(filters_dt, file.path(dir, "filters.tsv"), sep = "\t", quote = FALSE, col.names = FALSE)
-  fwrite(flagged_rows_table(snvs_data), file.path(dir, "flagged_rows_snvs_data.tsv"), sep = "\t", quote = FALSE, col.names = TRUE)
-  fwrite(flagged_rows_table(svs_data), file.path(dir, "flagged_rows_svs_data.tsv"), sep = "\t", quote = FALSE, col.names = TRUE)
+  fwrite(flagged_rows_table(snvs_data, carried$SNV), file.path(dir, "flagged_rows_snvs_data.tsv"), sep = "\t", quote = FALSE, col.names = TRUE)
+  fwrite(flagged_rows_table(svs_data, carried$SV), file.path(dir, "flagged_rows_svs_data.tsv"), sep = "\t", quote = FALSE, col.names = TRUE)
   write_session_provenance(dir, provenance)
   missing <- SESSION_FILES[!file.exists(file.path(dir, SESSION_FILES))]
   if (length(missing) > 0) stop("not written: ", paste(missing, collapse = ", "))
@@ -472,9 +603,11 @@ write_session_files <- function(dir, filters_dt, snvs_data, svs_data, provenance
 # tables and provenance (from prepare_session_save()). All files are written to
 # a hidden folder next to the session and then swapped in, so a failed save
 # leaves no partial session and keeps the previous version of a re-saved one.
+# carried: list(SNV, SV) of flags kept from the loaded session because they
+# could not be placed (shared_store$unplaced_flags); written back with the rest.
 # Returns TRUE when saved; otherwise shows an error and returns FALSE.
 save_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_data, phenos, samples, sticky,
-                              provenance) {
+                              provenance, carried = NULL) {
   fail <- function(why) {
     log_error(sprintf("[filtServer] Session '%s' not saved: %s", session_name, why))
     showNotification(sprintf("Session not saved: %s.", why), type = "error", duration = NULL)
@@ -501,7 +634,7 @@ save_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
 
   written <- tryCatch({
     if (!dir.create(tmp)) stop("cannot create ", tmp)
-    write_session_files(tmp, filters_dt, snvs_data, svs_data, provenance)
+    write_session_files(tmp, filters_dt, snvs_data, svs_data, provenance, carried)
     TRUE
   }, error = function(e) conditionMessage(e))
   if (!isTRUE(written)) return(fail(written))
@@ -548,6 +681,9 @@ delete_filters <- function(filter_name, file_path) {
   }
 }
 
+# Clear PRIORITY/NOTES in original_dt (by reference) and put the flags from a
+# saved flagged-rows file back on their rows (place_flags()). Returns the
+# placement: one row per saved flag, with data_row and how.
 update_flagged_rows <- function(original_dt, flagged_rows_file) {
   stopifnot(is.data.table(original_dt))  # must be data.table
   # Check required columns
@@ -557,56 +693,118 @@ update_flagged_rows <- function(original_dt, flagged_rows_file) {
     stop(sprintf("Original data is missing required columns: %s", paste(missing_cols, collapse = ", ")))
   }
 
-  # Reset PRIORITY and NOTES in the original data.table
   original_dt[, PRIORITY := 0L]
   original_dt[, NOTES := NA_character_]
   original_dt[, PRIORITYFlag := as.logical(NA)]
-  
-  # Return early if no file
-  if (!file.exists(flagged_rows_file)) {
-    message("Flagged rows file does not exist. Returning original data.")
-    return(copy(original_dt))
+
+  flags <- read_flagged_rows(flagged_rows_file)
+  if (is.null(flags)) flags <- empty_flag_table()
+  log_info(sprintf("Read %d flagged rows from file: %s", nrow(flags), flagged_rows_file))
+  placed <- place_flags(original_dt, flags)
+
+  on_row <- placed[!is.na(data_row)]
+  if (nrow(on_row) > 0) {
+    set(original_dt, i = on_row$data_row, j = "PRIORITY", value = as.integer(on_row$PRIORITY))
+    set(original_dt, i = on_row$data_row, j = "NOTES", value = on_row$NOTES)
   }
-  
-  # Read flagged rows as data.table
-  flagged_rows_dt <- fread(flagged_rows_file, sep = "\t", header = TRUE, na.strings = NULL, nThread = 8)
-  flagged_rows_dt <- setDT(flagged_rows_dt)
-  if (nrow(flagged_rows_dt) == 0) {
-    message("Flagged rows file is empty. Returning original data.")
-    return(copy(original_dt))
-  }
-  log_info(sprintf("Read %d flagged rows from file: %s", nrow(flagged_rows_dt), flagged_rows_file))
-  
-  # Type consistency
-  if (!is.numeric(flagged_rows_dt$PRIORITY)) {
-    flagged_rows_dt[, PRIORITY := as.numeric(PRIORITY)]
-  }
-  if (!is.character(flagged_rows_dt$NOTES)) {
-    flagged_rows_dt[, NOTES := as.character(NOTES)]
-    flagged_rows_dt[is.na(NOTES), NOTES := ""]
-  }
-  
-  # Update only overlapping IDs and merge to retain only the original_dts rows
-  # original_dt <- merge(
-  #   original_dt[, !c("PRIORITY", "NOTES"), with = FALSE],
-  #   flagged_rows_dt[, .(ID, PRIORITY, NOTES)],
-  #   by = "ID",
-  #   all.x = TRUE
-  # )
-  # Update only overlapping IDs and keep PRIORITY/NOTES for others
-  original_dt[flagged_rows_dt, 
-              `:=`(PRIORITY = i.PRIORITY, NOTES = i.NOTES), 
-              on = "ID"]
-  
   original_dt[, PRIORITYFlag := fifelse(
     is.na(PRIORITY) | PRIORITY == 0, NA,
     fifelse(PRIORITY > 0, TRUE, FALSE)
   )]
-
-  log_info(sprintf("Updated flagged rows from file: %s", flagged_rows_file))
-  return(original_dt)
+  placed
 }
 
+# A loaded session's flags: counts per outcome, a caution when flags were placed
+# by ID on data that may have changed, and log lines for flags placed by ID
+# among rows with the same variant and for flags not placed.
+# placed: list(SNV, SV) of place_flags() results (NULL when not loaded).
+# case_status: list(SNV, SV) of case_file_status() values. A flag placed by ID
+# (legacy row, or a variant on several rows) is only sure to be on its row when
+# the data file is the one the session was saved with ("unchanged").
+# Returns list(message, warning, details), or NULL when the session has no flags.
+flag_placement_report <- function(name, placed, case_status = list()) {
+  labels <- c(SNV = "SNVs", SV = "SVs")
+  data_label <- c(SNV = "SNV data", SV = "SV data")
+  outcome <- c(`not found` = "not found", ambiguous = "ambiguous (several rows have the variant)",
+               `same row` = "on a row another flag already has")
+  parts <- character(0); reasons <- character(0); details <- character(0); n_kept <- 0L; n_legacy <- 0L
+  short <- function(x) ifelse(is.na(x), "?", ifelse(nchar(x) > 20, paste0(substr(x, 1, 20), "..."), x))
+  for (k in names(labels)) {
+    p <- placed[[k]]
+    if (is.null(p) || nrow(p) == 0) next
+    n <- function(h) sum(p$how %in% h)
+    by_id <- c(if (n("ID") > 0) sprintf("%d by ID: saved by an older version", n("ID")),
+               if (n("variant+ID") > 0) sprintf("%d by ID among rows with the same variant", n("variant+ID")))
+    bits <- sprintf("%d placed%s", n(c("variant", "variant+ID", "ID")),
+                    if (length(by_id)) sprintf(" (%s)", paste(by_id, collapse = "; ")) else "")
+    for (h in names(outcome)) if (n(h) > 0) bits <- c(bits, sprintf("%d %s", n(h), outcome[[h]]))
+    parts <- c(parts, sprintf("%s %s", labels[[k]], paste(bits, collapse = ", ")))
+    n_legacy <- n_legacy + n("ID")
+    if (length(by_id) > 0) {
+      status <- case_status[[k]] %||% "unknown"
+      if (identical(status, "changed")) reasons <- c(reasons, sprintf("the %s changed since it was saved", data_label[[k]]))
+      if (identical(status, "unknown")) reasons <- c(reasons, sprintf("the %s could not be compared with the one the session was saved with", data_label[[k]]))
+    }
+    # the same variant more than once: the saved ID picked the row (exact while
+    # the records are unchanged; after a re-call possibly the other copy)
+    tie <- p[how == "variant+ID"]
+    if (nrow(tie) > 0) {
+      details <- c(details, sprintf("[filtServer] Session '%s': %s flag placed on %s by its ID; rows with the variant: %s",
+                                    name, k, tie$ID, tie$candidates))
+    }
+    lost <- p[is.na(data_row)]
+    n_kept <- n_kept + nrow(lost)
+    if (nrow(lost) > 0) {
+      details <- c(details, sprintf(
+        "[filtServer] Session '%s': %s flag not placed (%s): ID %s, %s, PRIORITY %s%s%s",
+        name, k, lost$how, lost$ID,
+        ifelse(is.na(lost$CHROM), "variant not recorded (older version)",
+               sprintf("%s:%s %s>%s", lost$CHROM, lost$POS, short(lost$REF), short(lost$ALT))),
+        lost$PRIORITY,
+        ifelse(!is.na(lost$NOTES) & lost$NOTES != "", ", with notes", ""),  # the text stays out of the log (clinical notes)
+        ifelse(is.na(lost$candidates), "", sprintf("; rows with the variant: %s", lost$candidates))))
+    }
+  }
+  if (length(parts) == 0) return(NULL)
+  msg <- sprintf("Session '%s' flags: %s.", name, paste(parts, collapse = "; "))
+  if (length(reasons) > 0) {
+    msg <- paste(msg, sprintf("Flags placed by ID may be on the wrong rows if the variants were re-called (%s): check them.%s",
+                              paste(reasons, collapse = "; "),
+                              if (n_legacy > 0) " Saving the session records each flag's variant." else ""))
+  }
+  if (n_kept > 0) {
+    msg <- paste(msg, sprintf("The %d flag(s) that could not be placed are listed in the log and kept: saving the session writes them back.", n_kept))
+  }
+  list(message = msg, warning = length(reasons) > 0 || n_kept > 0, details = details)
+}
+
+# Show flag_placement_report() for a loaded session and log its details. The
+# caution about flags placed by ID uses the case-data comparison of the
+# session's provenance.json.
+notify_session_flags <- function(name, session_dir, placed, shared_store) {
+  saved <- tryCatch(read_session_provenance(session_dir), error = function(e) NULL)
+  report <- tryCatch({
+    status <- lapply(c(SNV = "snvs_tsv", SV = "svs_tsv"), function(key)
+      case_file_status(saved, shared_store$provenance_inputs, key))
+    flag_placement_report(name, placed, status)
+  }, error = function(e) {
+    log_error(sprintf("[filtServer] Session '%s': flag report failed: %s", name, conditionMessage(e)))
+    NULL
+  })
+  if (is.null(report)) {
+    removeNotification(SESSION_FLAGS_NOTE_ID)  # no flags: not the box of a previous load either
+    return(invisible(NULL))
+  }
+  log_info(report$message)
+  for (line in report$details) log_info(line)
+  show_session_note(report$message, warning = report$warning, id = SESSION_FLAGS_NOTE_ID)
+  invisible(report)
+}
+
+# Puts the session's flags on snvs_data and svs_data (by reference) and returns
+# list(filters, flags), where flags is list(SNV, SV) of update_flagged_rows()
+# placements (NULL for a table without a flags file); or NULL when the session
+# cannot be read.
 load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_data, vep_consequences = NULL) {
   session_to_load <- sprintf("%s/%s", sessions_dir, session_name)
   log_info(sprintf("[filtServer] Loading session: %s", session_to_load))
@@ -621,18 +819,19 @@ load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
   }
   filters_df <- read_filter_file(filters_file, vep_consequences)
 
+  flags <- list(SNV = NULL, SV = NULL)
   snv_flagged_rows_file <- file.path(session_to_load, "flagged_rows_snvs_data.tsv")
   if (file.exists(snv_flagged_rows_file)) {
     log_info("[filtServer][filter_dataset] Updating flagged rows for SNV data")
-    snvs_data <- update_flagged_rows(snvs_data, snv_flagged_rows_file)
+    flags$SNV <- update_flagged_rows(snvs_data, snv_flagged_rows_file)
   }
 
   sv_flagged_rows_file <- file.path(session_to_load, "flagged_rows_svs_data.tsv")
   if (file.exists(sv_flagged_rows_file)) {
     log_info("[filtServer][filter_dataset] Updating flagged rows for SV data")
-    svs_data <- update_flagged_rows(svs_data, sv_flagged_rows_file)
+    flags$SV <- update_flagged_rows(svs_data, sv_flagged_rows_file)
   }
-  return(list(filters=filters_df, snvs_data=snvs_data, svs_data=svs_data))
+  return(list(filters=filters_df, flags=flags))
 
 }
 

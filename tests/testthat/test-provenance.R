@@ -386,8 +386,8 @@ test_that("provenance.json round trip compares as unchanged", {
   expect_identical(cmp$unchanged, c("software", "reference data", "case data", "pedigree",
                                     "filter settings", "gene set", "allele counts"))
   msg <- puzzleapp:::session_provenance_message("s1", saved, cmp)
-  expect_match(msg, "^Session 's1' \\(saved [0-9-]+ [0-9:]+ UTC, puzzleapp [0-9.]+\\): matches the current")
-  expect_match(msg, "The saved result is compared after Apply.", fixed = TRUE)
+  expect_match(msg, "^Session 's1' loaded \\(saved [0-9-]+ [0-9:]+ UTC, puzzleapp [0-9.]+\\): matches the current")
+  expect_match(msg, "Applying its filters to compare the result with the saved one.", fixed = TRUE)
 
   # re-saving without a record removes the old file; old sessions read as NULL
   puzzleapp:::write_session_provenance(sess, NULL)
@@ -437,6 +437,99 @@ test_that("compare_session_output tells same, different counts and different var
 })
 
 # =============================================================================
+# The session-load box: one notification, completed by the load's own Apply
+# =============================================================================
+
+# Shiny is not running: record what each show_session_note() call would show
+local_session_notes <- function(r, fingerprint_error = function() NULL, env = parent.frame()) {
+  notes <- new.env()
+  notes$all <- list()
+  local_mocked_bindings(
+    show_session_note = function(msg, warning, id = puzzleapp:::SESSION_LOAD_NOTE_ID, duration = 15) {
+      notes$all[[length(notes$all) + 1]] <- list(msg = msg, warning = warning, id = id)
+      invisible(NULL)
+    },
+    session_filter_fingerprint = function(...) {
+      if (!is.null(fingerprint_error())) stop(fingerprint_error())
+      r$filter
+    },
+    .env = env)
+  notes
+}
+
+save_test_session <- function(d, name, r, version = NULL) {
+  dir <- file.path(d, name); dir.create(dir)
+  p <- puzzleapp:::session_provenance(r$inputs, r$last_applied)
+  if (!is.null(version)) p$inputs$puzzleapp_version <- version
+  puzzleapp:::write_session_provenance(dir, p)
+  dir
+}
+
+test_that("a session load shows one box, which the next Apply of its filters completes", {
+  d <- local_dir()
+  r <- session_records(d)
+  notes <- local_session_notes(r)
+  store <- new.env()
+  store$provenance_inputs <- r$inputs
+
+  puzzleapp:::notify_session_provenance("s1", save_test_session(d, "s1", r), store)
+  expect_length(notes$all, 1)
+  expect_match(notes$all[[1]]$msg, paste0("^Session 's1' loaded \\(saved .*\\): matches the current software, databases, data and filter\\.",
+                                          " Applying its filters to compare the result with the saved one\\.$"))
+  expect_false(notes$all[[1]]$warning)
+
+  # the load's Apply used other settings (custom allele counts not restored yet): said once
+  store$last_applied <- utils::modifyList(r$last_applied, list(filter = list(resolved_hash = "other")))
+  puzzleapp:::notify_session_output(store)
+  puzzleapp:::notify_session_output(store)
+  expect_length(notes$all, 2)
+  expect_match(notes$all[[2]]$msg, "Not compared with the saved result yet: the last Apply used other filter settings.", fixed = TRUE)
+  expect_true(notes$all[[2]]$warning)
+
+  # an Apply of the session's filters: the same box gets the result
+  store$last_applied <- r$last_applied
+  puzzleapp:::notify_session_output(store)
+  expect_length(notes$all, 3)
+  expect_match(notes$all[[3]]$msg, "^Session 's1' loaded .* Applied: reproduces the saved result exactly \\(2 SNVs\\)\\.$")
+  expect_false(notes$all[[3]]$warning)
+  expect_identical(unique(vapply(notes$all, `[[`, "", "id")), puzzleapp:::SESSION_LOAD_NOTE_ID)
+  expect_null(store$session_check)
+  puzzleapp:::notify_session_output(store)  # compared once
+  expect_length(notes$all, 3)
+})
+
+test_that("the load box stays open when anything differs, and says when there is nothing to compare", {
+  d <- local_dir()
+  r <- session_records(d)
+  err <- NULL
+  notes <- local_session_notes(r, fingerprint_error = function() err)
+  store <- new.env()
+  store$provenance_inputs <- r$inputs
+
+  # the software differs, the result is the same: open until closed, with the result
+  puzzleapp:::notify_session_provenance("s1", save_test_session(d, "s1", r, version = "0.2.4"), store)
+  expect_match(notes$all[[1]]$msg, "differs now: puzzleapp 0.2.4 -> ", fixed = TRUE)
+  expect_true(notes$all[[1]]$warning)
+  store$last_applied <- r$last_applied
+  puzzleapp:::notify_session_output(store)
+  expect_match(notes$all[[2]]$msg, "Applied: reproduces the saved result exactly", fixed = TRUE)
+  expect_true(notes$all[[2]]$warning)
+
+  # the session's filter cannot be evaluated now: no comparison is promised or armed
+  err <- "PanelApp list(s) not found"
+  puzzleapp:::notify_session_provenance("s2", save_test_session(d, "s2", r), store)
+  expect_match(notes$all[[3]]$msg, "filter could not be evaluated now (PanelApp list(s) not found)", fixed = TRUE)
+  expect_match(notes$all[[3]]$msg, "The result cannot be compared with the saved one.$")
+  expect_null(store$session_check)
+
+  # saved before provenance
+  dir.create(file.path(d, "old"))
+  puzzleapp:::notify_session_provenance("old", file.path(d, "old"), store)
+  expect_identical(notes$all[[4]]$msg, "Session 'old' loaded. No provenance recorded.")
+  expect_false(notes$all[[4]]$warning)
+})
+
+# =============================================================================
 # save_session_data(): a session is exactly SESSION_FILES, saved all or nothing
 # =============================================================================
 
@@ -457,7 +550,7 @@ test_that("save_session_data writes all four files, replaces a session whole, an
   expect_true(save("s1"))
   expect_setequal(list.files(file.path(d, "s1")), puzzleapp:::SESSION_FILES)
   expect_identical(read_flags("s1")$ID, c("v1", "v2"))
-  expect_identical(readLines(file.path(d, "s1", "flagged_rows_svs_data.tsv")), "ID\tPRIORITY\tNOTES")  # no SV data: header only
+  expect_identical(readLines(file.path(d, "s1", "flagged_rows_svs_data.tsv")), "ID\tCHROM\tPOS\tREF\tALT\tPRIORITY\tNOTES")  # no SV data: header only
 
   # re-saving without flags replaces them: no stale flags from the first save
   expect_true(save("s1", snv = flagged[0]))

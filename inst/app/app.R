@@ -239,6 +239,10 @@ server <- function(input, output, session) {
   shared_store$provenance_inputs <- NULL
   shared_store$last_applied <- NULL
   shared_store$session_check <- NULL
+  # Session flags (R/filter_utility_legacy.R): the loaded session's name and its
+  # flags that could not be placed (written back on save); Load Data clears both
+  shared_store$loaded_session <- NULL
+  shared_store$unplaced_flags <- NULL
   shared_rx <- list(
     data_version = reactiveVal(0L),
     panelapp_version = reactiveVal(0L),

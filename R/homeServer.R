@@ -204,6 +204,8 @@ home_server <- function(id, shared_store, shared_rx) {
       shared_store$data_for_data[["SV"]] <- collected$svs_data
       shared_store$original_data[["SNV"]] <- data.table::copy(collected$snvs_data)
       shared_store$original_data[["SV"]] <- data.table::copy(collected$svs_data)
+      shared_store$unplaced_flags <- NULL  # flags kept from a session belong to the data it was loaded on
+      shared_store$loaded_session <- NULL
 
       shared_store$samples <- collected$samples
       shared_store$pedigree <- collected$pedigree
@@ -230,6 +232,7 @@ home_server <- function(id, shared_store, shared_rx) {
       )
       shared_store$last_applied <- NULL   # belong to the previous data, if any
       shared_store$session_check <- NULL
+      remove_session_notes()  # boxes of a session loaded on the previous data
       bump_version(version_type = "applied", shared_rx = shared_rx)
       custom_genome <- NULL
       igv_genome_name <- input$igv_genome

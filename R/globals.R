@@ -13,6 +13,7 @@ utils::globalVariables(c(
 
   # New (from R CMD check NOTE)
   "V1", "VariantID", "CHROM", "POS", "REF", "ALT",
+  "data_row", "how", "flag_no", "flag_id", "candidates", "i.row", "i.how", "i.cand",
   "num_fields", "FORMAT", "Value", "Sample", "Code", "CSQ", "INFO",
   "SpliceAI_pred", "SpliceAI_pred_SYMBOL", "SpliceAI_pred_DS_DL",
   "SpliceAI_pred_DS_DG", "SpliceAI_pred_DS_AL", "SpliceAI_pred_DS_AG",
