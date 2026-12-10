@@ -83,14 +83,14 @@ igv_server <- function(id, shared_store, shared_rx) {
       anno_path <- normalizePath(anno_raw, mustWork = FALSE)
       if (!file.exists(anno_path)) {
         log_error(sprintf("[igvServer] Annotation file not found: %s", anno_path))
-        showNotification(sprintf("Annotation file not found: %s", anno_path), type = "warning")
+        notify(sprintf("Annotation file not found: %s", anno_path), type = "warning")
         return(NULL)
       }
 
       if (anno_ext == "gz") {
         tbi_path <- paste0(anno_path, ".tbi")
         if (!file.exists(tbi_path)) {
-          showNotification(sprintf("Tabix index missing: %s", tbi_path), type = "warning")
+          notify(sprintf("Tabix index missing: %s", tbi_path), type = "warning")
           return(NULL)
         }
         urls <- register_genome_files(session, make_file_map(anno_path, tbi_path), shiny_base)
@@ -112,9 +112,11 @@ igv_server <- function(id, shared_store, shared_rx) {
       log_info(sprintf("[igvServer] Updating IGV viewer to locus: %s (assembly: %s)", locus, assembly))
       if (is.null(region())) {
         log_error(sprintf("Failed to parse locus: %s", locus))
-        showNotification("Invalid locus specification", type = "error")
+        notify("Invalid locus specification", type = "error")
         return()
       }
+      # Progress boxes (closed by removeNotification() when done) use
+      # showNotification(), not notify(): they are not kept in the Messages list.
       showNotification("Loading IGV...", duration = NULL, id = ns("notify_igv"), type = "message")
 
       shiny_base <- shiny_base_url(session)
@@ -141,7 +143,7 @@ igv_server <- function(id, shared_store, shared_rx) {
             locus = locus
           )
         }, error = function(e) {
-          showNotification(sprintf("Custom genome error: %s", e$message), type = "error")
+          notify(sprintf("Custom genome error: %s", e$message), type = "error")
           NULL
         })
       } else {
@@ -159,7 +161,7 @@ igv_server <- function(id, shared_store, shared_rx) {
       new_anno_info <- tryCatch(
         .resolve_annotation(anno_raw, session, shiny_base),
         error = function(e) {
-          showNotification(sprintf("Annotation error: %s", e$message), type = "warning")
+          notify(sprintf("Annotation error: %s", e$message), type = "warning")
           NULL
         }
       )
@@ -176,29 +178,29 @@ igv_server <- function(id, shared_store, shared_rx) {
     # ---- File validations (clear user errors, cheap checks) ----
     validate_vcf_or_notify <- function(path, label) {
       if (is.null(path) || !nzchar(path)) {
-        showNotification(sprintf("%s path not provided", label), type = "error"); return(FALSE)
+        notify(sprintf("%s path not provided", label), type = "error"); return(FALSE)
       }
       if (!file.exists(path)) {
-        showNotification(sprintf("%s file missing: %s", label, path), type = "error"); return(FALSE)
+        notify(sprintf("%s file missing: %s", label, path), type = "error"); return(FALSE)
       }
       idx <- paste0(path, ".tbi")
       if (!file.exists(idx)) {
-        showNotification(sprintf("%s index (.tbi) missing: %s", label, idx), type = "error"); return(FALSE)
+        notify(sprintf("%s index (.tbi) missing: %s", label, idx), type = "error"); return(FALSE)
       }
       TRUE
     }
 
     validate_bam_or_notify <- function(path, label) {
       if (is.null(path) || !nzchar(path)) {
-        showNotification(sprintf("BAM path not provided for %s", label), type = "error"); return(FALSE)
+        notify(sprintf("BAM path not provided for %s", label), type = "error"); return(FALSE)
       }
       if (!file.exists(path)) {
-        showNotification(sprintf("BAM file missing: %s", path), type = "error"); return(FALSE)
+        notify(sprintf("BAM file missing: %s", path), type = "error"); return(FALSE)
       }
       idx1 <- paste0(path, ".bai")
       idx2 <- sub("\\.bam$", ".bai", path)
       if (!file.exists(idx1) && !file.exists(idx2)) {
-        showNotification(sprintf("BAM index (.bai) missing for: %s", path), type = "error"); return(FALSE)
+        notify(sprintf("BAM index (.bai) missing for: %s", path), type = "error"); return(FALSE)
       }
       TRUE
     }
@@ -208,7 +210,7 @@ igv_server <- function(id, shared_store, shared_rx) {
       m <- regexec("[][](chr[^:]+):(\\d+)[][]", alt)
       matches <- regmatches(alt, m)
       if (length(matches) == 0 || length(matches[[1]]) < 3) {
-        showNotification(sprintf("Cannot parse ALT field for locus: %s", alt), type = "error")
+        notify(sprintf("Cannot parse ALT field for locus: %s", alt), type = "error")
         return(NULL)
       }
       chrom <- matches[[1]][2]
@@ -232,11 +234,11 @@ igv_server <- function(id, shared_store, shared_rx) {
       load_vcf <- function(path, track_name) {
         if (!validate_vcf_or_notify(path, track_name)) return(invisible(NULL))
         nid <- ns(paste0("notify_", gsub("\\s+", "_", tolower(track_name))))
-        showNotification(sprintf("Loading %s...", track_name), duration = NULL, id = nid, type = "message")
+        showNotification(sprintf("Loading %s...", track_name), duration = NULL, id = nid, type = "message")  # progress: not notify()
         vcf <- tryCatch({
           readVcf(path, genome = assembly, param = ScanVcfParam(which = gr))
         }, error = function(e) {
-          showNotification(sprintf("Error loading %s: %s", track_name, e$message), type = "error"); NULL
+          notify(sprintf("Error loading %s: %s", track_name, e$message), type = "error"); NULL
         })
         if (!is.null(vcf)) {
           load_vcf_track(session, id = ns("igvShiny_0"), track_name = track_name, data = vcf)
@@ -263,11 +265,11 @@ igv_server <- function(id, shared_store, shared_rx) {
           if (!validate_bam_or_notify(bam_path, track_label)) next
 
           nid <- ns(paste0("notify_bam_", i))
-          showNotification("Loading BAM...", duration = NULL, id = nid, type = "message")
+          showNotification("Loading BAM...", duration = NULL, id = nid, type = "message")  # progress: not notify()
           param <- ScanBamParam(which = gr, what = "seq", tag = c("PS", "HP"))
           bam <- tryCatch(
             readGAlignments(bam_path, use.names = TRUE, param = param),
-            error = function(e) { showNotification(sprintf("BAM error: %s", e$message), type = "error"); NULL }
+            error = function(e) { notify(sprintf("BAM error: %s", e$message), type = "error"); NULL }
           )
           if (!is.null(bam)) {
             withCallingHandlers(
@@ -328,7 +330,7 @@ igv_server <- function(id, shared_store, shared_rx) {
       if (shared_rx$igv_version() == 0L) return()
       igv_info <- shared_store$igv_data$igv_info %||% list()
       if (length(igv_info) == 0) {
-        showNotification("IGV info not available", type = "error")
+        notify("IGV info not available", type = "error")
         return()
       }
       log_info(sprintf("[igvServer] Received IGV version bump: %d", shared_rx$igv_version()))
@@ -361,7 +363,7 @@ igv_server <- function(id, shared_store, shared_rx) {
       if (nrow(rows) == 0) return(NULL)
 
       if (nrow(rows) > 1) {
-        showNotification(sprintf("Multiple entries found for %s ID %s; using the first one.", source_name, id), type = "warning")
+        notify(sprintf("Multiple entries found for %s ID %s; using the first one.", source_name, id), type = "warning")
       }
       rows[1, ]  # return the first row
     }
@@ -369,7 +371,7 @@ igv_server <- function(id, shared_store, shared_rx) {
     observeEvent(input$search_button, {
       id <- input$igv_var_id
       if (is.null(id) || id == "") {
-        showNotification("Please enter a variant ID.", type = "error")
+        notify("Please enter a variant ID.", type = "error")
         return()
       }
       # Try SNV first
@@ -379,11 +381,11 @@ igv_server <- function(id, shared_store, shared_rx) {
         var_row <- find_variant_in_table(shared_store$data_for_data$SV, id, "SV")
       }
       if (is.null(var_row)) {
-        showNotification(sprintf("Variant ID not found: %s", id), type = "error")
+        notify(sprintf("Variant ID not found: %s", id), type = "error")
         return()
       }
       if (is.null(var_row$VAR_TYPE)){
-        showNotification(sprintf("VAR_TYPE missing for variant ID: %s", id), type = "error")
+        notify(sprintf("VAR_TYPE missing for variant ID: %s", id), type = "error")
         return()
       }
       log_info(sprintf("[igvServer] Found variant %s at %s:%d", id, var_row$CHROM, var_row$POS))

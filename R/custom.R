@@ -84,7 +84,7 @@ customServer <- function(id) {
           # Start a fresh dataServer bound to the new storage/reactives
           dataServer(child_id, shared_store2, shared_rx2, "custom", "custom")
         }, error = function(e) {
-          showNotification(paste("Error loading file:", e$message), type = "error")
+          notify(paste("Error loading file:", e$message), type = "error")
         })
       })
     }

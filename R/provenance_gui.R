@@ -67,9 +67,11 @@ SESSION_LOAD_NOTE_ID <- "puzzleapp_session_load"
 SESSION_FLAGS_NOTE_ID <- "puzzleapp_session_flags"
 
 # A session-load box: a warning stays until closed, a message for `duration` s.
-show_session_note <- function(msg, warning, id = SESSION_LOAD_NOTE_ID, duration = 15) {
-  shiny::showNotification(msg, id = id, type = if (warning) "warning" else "message",
-                          duration = if (warning) NULL else duration)
+# update = TRUE when the box is shown again for the same load (its result):
+# the Messages list then keeps one entry per load (see notify()).
+show_session_note <- function(msg, warning, id = SESSION_LOAD_NOTE_ID, duration = 15, update = FALSE) {
+  notify(msg, id = id, type = if (warning) "warning" else "message",
+         duration = if (warning) NULL else duration, update = update)
 }
 
 # Close the boxes of a previous session load (e.g. when other data is loaded).
@@ -126,7 +128,7 @@ notify_session_output <- function(shared_store) {
     if (!isTRUE(chk$waiting)) {
       msg <- session_provenance_message(chk$name, chk$saved, chk$cmp, state = "waiting")
       log_info(sprintf("[provenance] %s", msg))
-      show_session_note(msg, warning = TRUE)
+      show_session_note(msg, warning = TRUE, update = TRUE)
       chk$waiting <- TRUE
       shared_store$session_check <- chk
     }
@@ -135,6 +137,6 @@ notify_session_output <- function(shared_store) {
   res <- compare_session_output(chk$output, last$output)
   log_info(sprintf("[provenance] Session '%s': this Apply %s", chk$name, res$message))
   show_session_note(session_provenance_message(chk$name, chk$saved, chk$cmp, state = "done", result = res$message),
-                    warning = load_differs || !res$same)
+                    warning = load_differs || !res$same, update = TRUE)
   shared_store$session_check <- NULL
 }

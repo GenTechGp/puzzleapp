@@ -610,7 +610,7 @@ save_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
                               provenance, carried = NULL) {
   fail <- function(why) {
     log_error(sprintf("[filtServer] Session '%s' not saved: %s", session_name, why))
-    showNotification(sprintf("Session not saved: %s.", why), type = "error", duration = NULL)
+    notify(sprintf("Session not saved: %s.", why), type = "error", duration = NULL)
     FALSE
   }
   if (!valid_session_name(session_name)) {
@@ -663,7 +663,7 @@ save_filters <- function(input, phenos, file_path, samples, sticky) {
     fwrite(filters_dt, file = file_name, sep = "\t", quote = FALSE, col.names = FALSE)
   }, error = function(e) {
     log_error(sprintf("[filtServer] Failed to save filters: %s", e$message))
-    showNotification(sprintf("Failed to save filters: %s", e$message), type = "error")
+    notify(sprintf("Failed to save filters: %s", e$message), type = "error")
     return(NULL)
   })
 
@@ -809,12 +809,12 @@ load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
   session_to_load <- sprintf("%s/%s", sessions_dir, session_name)
   log_info(sprintf("[filtServer] Loading session: %s", session_to_load))
   if (! dir.exists(session_to_load)) {
-    showNotification("Session directory does not exist", type = "error")
+    notify("Session directory does not exist", type = "error")
     return(NULL)
   }
   filters_file <- file.path(session_to_load, "filters.tsv")
   if (!file.exists(filters_file)) {
-    showNotification("filters.tsv file does not exist in session directory", type = "error")
+    notify("filters.tsv file does not exist in session directory", type = "error")
     return(NULL)
   }
   filters_df <- read_filter_file(filters_file, vep_consequences)

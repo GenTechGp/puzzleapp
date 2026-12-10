@@ -787,10 +787,11 @@ affected_samples_missing_sex <- function(samples) {
   ids[!is.na(ids)]
 }
 
-# Evaluate expr; on error show the message as a Shiny notification and return NULL.
+# Evaluate expr; on error show the message as a Shiny notification (notify())
+# and return NULL.
 try_notify <- function(expr) {
   tryCatch(expr, error = function(e) {
-    shiny::showNotification(conditionMessage(e), type = "error", duration = NULL)
+    notify(conditionMessage(e), type = "error", duration = NULL)
     NULL
   })
 }

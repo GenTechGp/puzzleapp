@@ -88,7 +88,7 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
       phenotype_data <- shared_store$phenotype_data
       pedigree <- shared_store$pedigree
       if (is.null(snvs_data) || is.null(svs_data) || is.null(pedigree) || is.null(panel_app_genes) || is.null(vep_consequences) || is.null(phenotype_data)) {
-        showNotification("No data available to filter. Please load datasets in the Home tab.", type = "error")
+        notify("No data available to filter. Please load datasets in the Home tab.", type = "error")
         return()
       }
 
@@ -117,8 +117,8 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
                                                            source = "raw_filter_tab")
       bump_version(version_type = "applied", shared_rx = shared_rx)
       notify_session_output(shared_store)
-      showNotification(sprintf("snvs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SNV"]])), type = "message")
-      showNotification(sprintf("svs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SV"]])), type = "message")
+      notify(sprintf("snvs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SNV"]])), type = "message")
+      notify(sprintf("svs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SV"]])), type = "message")
 
       # add spliceai_filter to value_for_data
       shared_store$value_for_data[["SNV"]] <- list(splice_numeric_threshold = snv_filters$spliceai_filter)

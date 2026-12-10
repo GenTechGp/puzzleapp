@@ -94,29 +94,40 @@ ui <- fluidPage(
     .irs-single {
         background: #2471a3;
     }
-    /* Version label, right-aligned on the tab bar. Absolutely positioned so it
-       is out of the layout flow and costs no row of its own; the padding
-       matches .nav-tabs > li > a so it sits on the same baseline as the tab
-       labels. pointer-events:none keeps it from swallowing clicks if a narrow
-       window lets the tabs run underneath it. */
+    /* Messages link and version label, right-aligned on the tab bar.
+       Absolutely positioned so they are out of the layout flow and cost no
+       row of their own; the padding matches .nav-tabs > li > a so they sit on
+       the same baseline as the tab labels. pointer-events:none keeps the box
+       from swallowing clicks if a narrow window lets the tabs run underneath
+       it; the link itself still takes clicks. */
     .puzzleapp-tabbar {
         position: relative;
     }
-    .puzzleapp-version {
+    .puzzleapp-tabbar-right {
         position: absolute;
         top: 0;
         right: 0;
         padding: 10px 15px;
         font-size: 0.85em;
-        color: #6c757d;
         pointer-events: none;
+    }
+    .puzzleapp-tabbar-right a {
+        pointer-events: auto;
+    }
+    .puzzleapp-version {
+        margin-left: 12px;
+        color: #6c757d;
     }
   "))),
   shinyjs::useShinyjs(),
   tags$main(
   div(
   class = "puzzleapp-tabbar",
-  div(class = "puzzleapp-version", paste0("v", puzzleapp:::puzzleapp_version())),
+  div(
+    class = "puzzleapp-tabbar-right",
+    messages_ui("messages"),  # notifications shown so far (R/notify.R)
+    span(class = "puzzleapp-version", paste0("v", puzzleapp:::puzzleapp_version()))
+  ),
   tabsetPanel(
     id = "main_tabs",
     tabPanel("Home", home_ui("home")),
@@ -212,6 +223,7 @@ server <- function(input, output, session) {
   # Start per-session file logging
   start_session_logger(session, logs_dir = logs_dir, prefix = "session", console = TRUE)
   log_info(sprintf("Writing session logs to directory: %s", logs_dir))
+  messages_server("messages")
 
   # Shared storage (plain variables) and reactive version token
   shared_store <- new.env(parent = emptyenv())

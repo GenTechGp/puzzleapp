@@ -355,7 +355,7 @@ test_that("notify_session_flags shows the report in its own box and removes a st
 
 test_that("flags that could not be placed are written back on save and stay unplaced on the next load", {
   local_mocked_bindings(capture_filters = function(...) data.table(k = "Inheritance", v = ""))
-  local_mocked_bindings(showNotification = function(...) invisible(NULL))
+  local_mocked_bindings(notify = function(...) invisible(NULL))
   d <- local_dir()
   dt <- variants(c("chr1_100_1", "chr1_200_2"), "chr1", c(100, 200), c("C", "T"), c("CA", "TG"))
   sv <- variants(character(0), character(0), integer(0), character(0), character(0))

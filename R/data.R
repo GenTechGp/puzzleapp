@@ -659,7 +659,7 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
         log_error("[Data][ERROR] Column mismatch in update_view:")
         log_error(sprintf("  initial: %s", paste(initial_colnames, collapse = ", ")))
         log_error(sprintf("  current: %s", paste(names(view_df), collapse = ", ")))
-        showNotification("Column mismatch in Data update_view; see console.", type = "error", duration = NULL)
+        notify("Column mismatch in Data update_view; see console.", type = "error", duration = NULL)
         return(invisible(NULL))
       }
       replaceData(proxy, data = view_df, resetPaging = resetPaging, rownames = FALSE, clearSelection = "none")
@@ -851,24 +851,24 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       act <- active()
       if (is.null(act) || identical(act, synthetic_key)) {
         if (identical(act, synthetic_key)) {
-          showNotification("Edits to this dummy dataset will not be saved.", type = "warning", duration = 2)
+          notify("Edits to this dummy dataset will not be saved.", type = "warning", duration = 2)
         }
         return()
       }
 
       df_full <- shared_store$data_for_data[[act]]
       if (is.null(df_full) || !data.table::is.data.table(df_full)) {
-        showNotification("Dataset not editable (missing or not a data.table).", type = "error", duration = 3)
+        notify("Dataset not editable (missing or not a data.table).", type = "error", duration = 3)
         return()
       }
 
       # Ensure .row_id exists and is unique
       if (!".row_id" %in% names(df_full)) {
-        showNotification("Missing .row_id column; cannot map edits.", type = "error", duration = 3)
+        notify("Missing .row_id column; cannot map edits.", type = "error", duration = 3)
         return()
       }
       if (anyDuplicated(df_full$.row_id)) {
-        showNotification("Non-unique .row_id; cannot safely edit.", type = "error", duration = 3)
+        notify("Non-unique .row_id; cannot safely edit.", type = "error", duration = 3)
         return()
       }
       if (!data.table::haskey(df_full) || data.table::key(df_full)[1] != ".row_id") {
@@ -877,11 +877,11 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
 
       # Validate mapping inputs
       if (is.null(row_id) || is.na(suppressWarnings(as.integer(row_id)))) {
-        showNotification("Row id missing; retry edit.", type = "warning", duration = 2)
+        notify("Row id missing; retry edit.", type = "warning", duration = 2)
         update_view(FALSE); return()
       }
       if (is.null(col_orig0) || is.na(suppressWarnings(as.integer(col_orig0)))) {
-        showNotification("Column index missing; retry edit.", type = "warning", duration = 2)
+        notify("Column index missing; retry edit.", type = "warning", duration = 2)
         update_view(FALSE); return()
       }
 
@@ -890,26 +890,26 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       cn        <- colnames(df_full)
       col_idx1  <- col_orig0 + 1L
       if (col_idx1 < 1L || col_idx1 > length(cn)) {
-        showNotification("Column out of range.", type = "warning", duration = 2)
+        notify("Column out of range.", type = "warning", duration = 2)
         update_view(FALSE); return()
       }
 
       colname <- cn[col_idx1]
       if (identical(colname, ".row_id")) {
-        showNotification(".row_id is not editable.", type = "warning", duration = 2)
+        notify(".row_id is not editable.", type = "warning", duration = 2)
         update_view(FALSE); return()
       }
 
       # Confirm target row exists
       if (df_full[.(row_id), .N] == 0L) {
-        showNotification("Row not found; refresh dataset.", type = "error", duration = 2)
+        notify("Row not found; refresh dataset.", type = "error", duration = 2)
         update_view(FALSE); return()
       }
 
       # Editable allowlist
       editable_cols <- dataset_editable_cols(act, df_full)
       if (!(colname %in% editable_cols)) {
-        showNotification(sprintf("Column '%s' is read-only.", colname), type = "warning", duration = 2)
+        notify(sprintf("Column '%s' is read-only.", colname), type = "warning", duration = 2)
         update_view(FALSE); return()
       }
 
@@ -918,7 +918,7 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       # Validate / coerce
       v <- dataset_validate_and_coerce(act, df_full, colname, value_raw)
       if (!isTRUE(v$ok)) {
-        showNotification(v$message %||% "Invalid value.", type = v$type %||% "error", duration = 3)
+        notify(v$message %||% "Invalid value.", type = v$type %||% "error", duration = 3)
         update_view(FALSE); return()
       }
       new_val <- v$value
@@ -949,13 +949,13 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
             }
           }
         }, error = function(e) {
-          showNotification("Failed to update original data.", type = "warning", duration = 3)
+          notify("Failed to update original data.", type = "warning", duration = 3)
           log_error(sprintf("original sync failed: %s", conditionMessage(e)))
         })
       }
 
       update_view(resetPaging = FALSE)
-      showNotification("Saved", type = "message", duration = 1.2)
+      notify("Saved", type = "message", duration = 1.2)
       log_info(sprintf("[Edit OK] .row_id=%d col=%s old=%s new=%s",
                   row_id, colname, as.character(old_val), as.character(new_val)))
     })
@@ -985,7 +985,7 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       visible_only <- isTRUE(input$save_visible_only)
 
       if (identical(path, "") || is.null(path)) {
-        showNotification("Please provide a valid server path.", type = "error")
+        notify("Please provide a valid server path.", type = "error")
         return()
       }
 
@@ -1009,9 +1009,9 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       tryCatch({
         perform_save(path, visible_only)
         removeModal()
-        showNotification(sprintf("Table saved to %s", path), type = "message", duration = 6)
+        notify(sprintf("Table saved to %s", path), type = "message", duration = 6)
       }, error = function(e) {
-        showNotification(sprintf("Failed to save table: %s", e$message), type = "error", duration = 8)
+        notify(sprintf("Failed to save table: %s", e$message), type = "error", duration = 8)
       })
     })
 
@@ -1019,7 +1019,7 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       pending <- session$userData$pending_save
       if (is.null(pending) || is.null(pending$path)) {
         removeModal()
-        showNotification("No pending save found.", type = "error")
+        notify("No pending save found.", type = "error")
         return()
       }
       path <- pending$path
@@ -1027,10 +1027,10 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
       tryCatch({
         perform_save(path, visible_only)
         removeModal()
-        showNotification(sprintf("File overwritten: %s", path), type = "message", duration = 6)
+        notify(sprintf("File overwritten: %s", path), type = "message", duration = 6)
       }, error = function(e) {
         removeModal()
-        showNotification(sprintf("Failed to overwrite file: %s", e$message), type = "error", duration = 8)
+        notify(sprintf("Failed to overwrite file: %s", e$message), type = "error", duration = 8)
       })
       session$userData$pending_save <- NULL
     })
@@ -1124,7 +1124,7 @@ dataServer <- function(id, shared_store, shared_rx, dataset_names = NULL, prefix
         if (is.null(chrom) || is.null(pos) || is.na(chrom)   || is.na(pos)) {
           mesg <- sprintf("[Data] Skipping ID %s due to missing CHROM or POS (CHROM=%s, POS=%s)", as.character(id_clicked), as.character(chrom), as.character(pos))
           log_info(mesg)
-          showNotification(mesg, type = "error", duration = 8)
+          notify(mesg, type = "error", duration = 8)
           return(NULL)
         }
 

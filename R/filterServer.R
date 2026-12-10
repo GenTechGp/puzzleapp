@@ -55,7 +55,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         sessions(list_files(sessions_dir()))
         message("Session saved. It will appear in the list automatically.")
         n_kept <- kept_flag_count()
-        showNotification(if (n_kept > 0)
+        notify(if (n_kept > 0)
           sprintf("Session '%s' saved, with the %d flag(s) from the loaded session that could not be placed.", name, n_kept)
           else sprintf("Session '%s' saved.", name), type = "message")
       }
@@ -66,14 +66,14 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       snvs_data <- shared_store$original_data[["SNV"]]
       svs_data <- shared_store$original_data[["SV"]]
       if (is.null(snvs_data) || is.null(svs_data)) {
-        showNotification("No data available to save. Please load datasets in the Home tab.", type = "error")
+        notify("No data available to save. Please load datasets in the Home tab.", type = "error")
         return()
       }
       # Only a consistent snapshot is saved: the filter on screen must be the last applied one
       prep <- prepare_session_save(input, phenos(), shared_store)
       if (!prep$ok) {
         log_info(sprintf("[filtServer] %s", prep$message))
-        showNotification(prep$message, type = "warning", duration = NULL)
+        notify(prep$message, type = "error", duration = NULL)
         return()
       }
       # Overwriting a session whose flags were saved by ID only: ask first
@@ -120,11 +120,11 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       snvs_data <- shared_store$original_data[["SNV"]]
       svs_data <- shared_store$original_data[["SV"]]
       if (is.null(snvs_data) || is.null(svs_data)) {
-        showNotification("No data available to load. Please load datasets in the Home tab.", type = "error")
+        notify("No data available to load. Please load datasets in the Home tab.", type = "error")
         return()
       }
       if (is.null(input$available_sessions) || input$available_sessions == "") {
-        showNotification("Please select a session to load.", type = "error")
+        notify("Please select a session to load.", type = "error")
         return()
       }
       loaded <- load_session_data(input, input$available_sessions, sessions_dir(), snvs_data, svs_data, vep_consequences = shared_store$vep_consequences)
@@ -173,13 +173,13 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
 
     observeEvent(input$btn_delete_session, {
       if (is.null(input$delete_sessions) || input$delete_sessions == "") {
-        showNotification("Please select a session to delete.", type = "error")
+        notify("Please select a session to delete.", type = "error")
         return()
       }
       if (delete_session_data(input$delete_sessions, sessions_dir())) {
         sessions(list_files(sessions_dir()))
         message("Session deleted. It will be removed from the list automatically.")
-        showNotification(sprintf("Session '%s' deleted.", input$delete_sessions), type = "message")
+        notify(sprintf("Session '%s' deleted.", input$delete_sessions), type = "message")
       }
     })
 
@@ -212,7 +212,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         # Compute allele counts (named list) and convert to data.frame for display
         counts <- tryCatch(puzzlecore_compute_allele_table(ped, input$inher), error = function(e) e)
         if (inherits(counts, "error")) {
-          showNotification(conditionMessage(counts), type = "error", duration = NULL)
+          notify(conditionMessage(counts), type = "error", duration = NULL)
           return(tags$p(class = "text-danger", conditionMessage(counts)))
         }
         if (length(counts) == 0) return(NULL)
@@ -241,7 +241,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       phenotype_data <- shared_store$phenotype_data
       pedigree <- shared_store$pedigree
       if (is.null(snvs_data) || is.null(svs_data) || is.null(pedigree) || is.null(panel_app_genes) || is.null(vep_consequences) || is.null(phenotype_data)) {
-        showNotification("No data available to filter. Please load datasets in the Home tab.", type = "error")
+        notify("No data available to filter. Please load datasets in the Home tab.", type = "error")
         return()
       }
       # ped <- convert_samples_to_pedigree(shared_store$samples)
@@ -280,8 +280,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
 
       snv_status <- sprintf("Filtered SNV: %s / %s", nrow(shared_store$data_for_data[["SNV"]]), nrow(shared_store$original_data[["SNV"]]))
       sv_status <- sprintf("SV: %s / %s", nrow(shared_store$data_for_data[["SV"]]), nrow(shared_store$original_data[["SV"]]))
-      showNotification(snv_status, type = "message")
-      showNotification(sv_status, type = "message")
+      notify(snv_status, type = "message")
+      notify(sv_status, type = "message")
 
       # Report typed genes that match no variant; must never block filtering
       tryCatch({
@@ -289,18 +289,18 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
           snv_filters$custom_genes, snv_filters$substract_panelapp_genes_filter, snv_filters$panelapp_filter,
           snvs_data, svs_data, panel_app_genes, phenotype_data
         )
-        notify <- function(text, genes, type = "warning", duration = NULL) {
-          if (length(genes) > 0) showNotification(paste0(text, ": ", paste(genes, collapse = "; ")), type = type, duration = duration)
+        notify_genes <- function(text, genes, type = "warning", duration = NULL) {
+          if (length(genes) > 0) notify(paste0(text, ": ", paste(genes, collapse = "; ")), type = type, duration = duration)
         }
-        notify("Custom genes not recognised (typo or outdated name?)", chk$custom$unknown)
-        notify("Custom genes with no variants, found only in PanelApp (possibly an outdated name?)", chk$custom$possibly_outdated)
-        notify("Custom genes with no variants in SNV/SV data", chk$custom$no_variant, type = "message", duration = 20)
+        notify_genes("Custom genes not recognised (typo or outdated name?)", chk$custom$unknown)
+        notify_genes("Custom genes with no variants, found only in PanelApp (possibly an outdated name?)", chk$custom$possibly_outdated)
+        notify_genes("Custom genes with no variants in SNV/SV data", chk$custom$no_variant, type = "message", duration = 20)
         if (isTRUE(chk$subtract$no_panel)) {
-          showNotification("Subtract genes have no effect: no PanelApp panel selected", type = "warning", duration = NULL)
+          notify("Subtract genes have no effect: no PanelApp panel selected", type = "warning", duration = NULL)
         } else {
-          notify("Subtract genes not in the selected PanelApp panels (no effect)", chk$subtract$no_effect)
+          notify_genes("Subtract genes not in the selected PanelApp panels (no effect)", chk$subtract$no_effect)
         }
-        notify("Subtract genes not recognised (typo or outdated name?)", chk$subtract$unknown)
+        notify_genes("Subtract genes not recognised (typo or outdated name?)", chk$subtract$unknown)
       }, error = function(e) log_warn(sprintf("[filtServer] typed gene check failed: %s", conditionMessage(e))))
 
       # show snv_status and sv_status
@@ -438,7 +438,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       if (length(msgs) == 0) return(invisible())
       text <- paste(c(paste0(source, ":"), msgs, "They were not selected, so Apply will run without them."), collapse = " ")
       log_warn(sprintf("[filtServer] %s", text))
-      showNotification(text, type = "warning", duration = NULL)
+      notify(text, type = "warning", duration = NULL)
     }
 
     # Helper: case-insensitive setdiff for gene symbols (preserves original casing of x)
@@ -570,30 +570,30 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       req(input$filters_save_name)
       file_path <- shared_store$work_dir
       if (is.null(file_path) || file_path == "") {
-        showNotification("Work directory not set. Cannot save filters.", type = "error")
+        notify("Work directory not set. Cannot save filters.", type = "error")
         return()
       }
       file_path <- file.path(file_path, saved_filters)
       save_filters(input, phenos(), file_path, shared_store$samples, shared_store$sticky_work_dir)
       update_filters_dropdowns(session, shared_store, saved_filters)
-      showNotification(sprintf("Filters saved as '%s'.", input$filters_save_name), type = "message")
+      notify(sprintf("Filters saved as '%s'.", input$filters_save_name), type = "message")
     })
 
     observeEvent(input$btn_delete_pre_saved_filters, {
       req(input$delete_pre_saved_filters)
       if (!is.null(input$pre_saved_filters) && input$pre_saved_filters == input$delete_pre_saved_filters) {
-        showNotification("Can't delete a filter that is currently selected. Error.", type = "error")
+        notify("Can't delete a filter that is currently selected. Error.", type = "error")
         return()
       }
       file_path <- shared_store$work_dir
       if (is.null(file_path) || file_path == "") {
-        showNotification("Work directory not set. Cannot delete filters.", type = "error")
+        notify("Work directory not set. Cannot delete filters.", type = "error")
         return()
       }
       file_path <- file.path(file_path, saved_filters)
       delete_filters(input$delete_pre_saved_filters, file_path)
       update_filters_dropdowns(session, shared_store, saved_filters)
-      showNotification(sprintf("Filters '%s' deleted.", input$delete_pre_saved_filters), type = "message")
+      notify(sprintf("Filters '%s' deleted.", input$delete_pre_saved_filters), type = "message")
     })
 
     observeEvent(input$pre_saved_filters, {

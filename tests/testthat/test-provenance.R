@@ -445,8 +445,8 @@ local_session_notes <- function(r, fingerprint_error = function() NULL, env = pa
   notes <- new.env()
   notes$all <- list()
   local_mocked_bindings(
-    show_session_note = function(msg, warning, id = puzzleapp:::SESSION_LOAD_NOTE_ID, duration = 15) {
-      notes$all[[length(notes$all) + 1]] <- list(msg = msg, warning = warning, id = id)
+    show_session_note = function(msg, warning, id = puzzleapp:::SESSION_LOAD_NOTE_ID, duration = 15, update = FALSE) {
+      notes$all[[length(notes$all) + 1]] <- list(msg = msg, warning = warning, id = id, update = update)
       invisible(NULL)
     },
     session_filter_fingerprint = function(...) {
@@ -493,6 +493,8 @@ test_that("a session load shows one box, which the next Apply of its filters com
   expect_match(notes$all[[3]]$msg, "^Session 's1' loaded .* Applied: reproduces the saved result exactly \\(2 SNVs\\)\\.$")
   expect_false(notes$all[[3]]$warning)
   expect_identical(unique(vapply(notes$all, `[[`, "", "id")), puzzleapp:::SESSION_LOAD_NOTE_ID)
+  # the Messages list keeps one entry per load: the load adds it, the later stages update it
+  expect_identical(vapply(notes$all, `[[`, TRUE, "update"), c(FALSE, TRUE, TRUE))
   expect_null(store$session_check)
   puzzleapp:::notify_session_output(store)  # compared once
   expect_length(notes$all, 3)
@@ -534,10 +536,10 @@ test_that("the load box stays open when anything differs, and says when there is
 # =============================================================================
 
 test_that("save_session_data writes all four files, replaces a session whole, and keeps it on failure", {
-  # capture_filters() and showNotification() need a live Shiny session
+  # capture_filters() and notify() need a live Shiny session
   local_mocked_bindings(capture_filters = function(...) data.table(k = "Inheritance", v = ""))
   notified <- character(0)
-  local_mocked_bindings(showNotification = function(ui, ...) { notified <<- c(notified, ui); invisible(NULL) })
+  local_mocked_bindings(notify = function(ui, ...) { notified <<- c(notified, ui); invisible(NULL) })
   d <- local_dir()
   flagged <- data.table(ID = c("v1", "v2"), PRIORITY = c(1, 0), NOTES = c("", "check"))
   save <- function(name, snv = flagged, provenance = list(schema_version = 1L)) {

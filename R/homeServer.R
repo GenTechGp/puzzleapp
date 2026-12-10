@@ -66,7 +66,7 @@ home_server <- function(id, shared_store, shared_rx) {
         ext <- tools::file_ext(yml_path)
         #if not .yml or .yaml, show error
         if (!ext %in% c("yml", "yaml")) {
-          shiny::showNotification("Uploaded file is not a YAML file (.yml or .yaml).", type = "error")
+          notify("Uploaded file is not a YAML file (.yml or .yaml).", type = "error")
           return()
         }
         config <- yaml::read_yaml(yml_path)
@@ -84,7 +84,7 @@ home_server <- function(id, shared_store, shared_rx) {
           load_optional_db <- function(key, file_name) {
             tryCatch(load_local_db(key, file_name), error = function(e) {
               log_warn(sprintf("[HomeServer] local %s DB unavailable: %s", key, conditionMessage(e)))
-              shiny::showNotification(
+              notify(
                 sprintf("Local %s DB not loaded: %s", key, conditionMessage(e)),
                 type = "warning", duration = NULL
               )
@@ -155,7 +155,7 @@ home_server <- function(id, shared_store, shared_rx) {
         # Set number of Individuals based on YAML
         shiny::updateNumericInput(session, "num_individuals", value = length(config$samples))
       } else {
-        shiny::showNotification("No valid YAML path provided.", type = "error")
+        notify("No valid YAML path provided.", type = "error")
       }
     })
 
@@ -163,7 +163,7 @@ home_server <- function(id, shared_store, shared_rx) {
       # disable load button to prevent multiple clicks
       shinyjs::disable("load_data")
       if (nzchar(input$snvs_tsv) == 0 && nzchar(input$svs_tsv) == 0) {
-        shiny::showNotification("No data files specified to load.", type = "error")
+        notify("No data files specified to load.", type = "error")
         shinyjs::enable("load_data")
         return()
       }
@@ -191,7 +191,7 @@ home_server <- function(id, shared_store, shared_rx) {
       if (length(collected$messages) > 0) {
         # stays until the user closes it, so it can be read while fixing the inputs
         for (msg in collected$messages) {
-          shiny::showNotification(msg, type = "error", duration = NULL)
+          notify(msg, type = "error", duration = NULL)
         }
         shinyjs::enable("load_data")
         return()
@@ -211,7 +211,7 @@ home_server <- function(id, shared_store, shared_rx) {
       shared_store$pedigree <- collected$pedigree
       missing_sex <- affected_samples_missing_sex(collected$samples)
       if (length(missing_sex) > 0) {
-        shiny::showNotification(
+        notify(
           sprintf("Affected sample(s) with no sex set: %s.", paste(missing_sex, collapse = ", ")),
           type = "warning", duration = NULL
         )
@@ -326,8 +326,8 @@ home_server <- function(id, shared_store, shared_rx) {
       msgs <- c(msgs, paste("SVs TSV loaded with", nrow(shared_store$original_data[["SV"]]), "rows and", ncol(shared_store$original_data[["SV"]]), "columns."))
 
       log_info(paste(msgs, collapse = "\n"))
-      showNotification(paste(msgs, collapse = "\n"), type = "message", duration = 30)
-      showNotification("Data loaded! Switch to Filter, SNV/Indel, SV tabs.", type = "message", duration = 20)
+      notify(paste(msgs, collapse = "\n"), type = "message", duration = 30)
+      notify("Data loaded! Switch to Filter, SNV/Indel, SV tabs.", type = "message", duration = 20)
 
       shinyjs::disable("load_yml")
 
@@ -462,7 +462,7 @@ home_server <- function(id, shared_store, shared_rx) {
         name = "user_prefs",
         value = prefs
       ))
-      showNotification("Saved as a browser cookie!", type = "message")
+      notify("Saved as a browser cookie!", type = "message")
     })
 
     observeEvent(input$save_yml, {
@@ -496,8 +496,8 @@ home_server <- function(id, shared_store, shared_rx) {
       issues <- puzzlecore_check_pedigree_sanity(samples)
       if (length(issues) > 0) {
         for (msg in issues) {
-          shiny::showNotification(paste("Pedigree issue:", msg, "- YAML not saved."),
-                                  type = "error", duration = NULL)
+          notify(paste("Pedigree issue:", msg, "- YAML not saved."),
+                 type = "error", duration = NULL)
         }
         return()
       }
@@ -516,7 +516,7 @@ home_server <- function(id, shared_store, shared_rx) {
       )
       yml_path <- input$yml_save_path
       if (is.null(yml_path) || !nzchar(yml_path)) {
-        shiny::showNotification(
+        notify(
           "Please provide a valid file path to save the YAML.",
           type = "error"
         )
@@ -559,7 +559,7 @@ home_server <- function(id, shared_store, shared_rx) {
         paste0("  phenotype_data: ",  yaml_quote(config$dependencies$phenotype_data))
       )
       writeLines(yml_lines, yml_path)
-      shiny::showNotification(
+      notify(
         paste("Configuration saved to", yml_path),
         type = "message"
       )
