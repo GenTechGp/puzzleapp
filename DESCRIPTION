@@ -17,6 +17,7 @@ Imports:
     shiny,
     shinyjs,
     shinybusy,
+    bslib,
     DT,
     data.table,
     R.utils,

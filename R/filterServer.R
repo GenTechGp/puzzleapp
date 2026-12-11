@@ -501,6 +501,13 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     output$amber_genes <- renderText({ paste(amber_genes(), collapse = "; ") })
     output$unclassified_genes <- renderText({ paste(unclassified_genes(), collapse = "; ") })
 
+    # Gene counts shown after each box label, e.g. "Green genes: (12)"
+    gene_count_text <- function(genes) sprintf("(%d)", length(genes))
+    output$green_genes_count <- renderText({ gene_count_text(green_genes()) })
+    output$red_genes_count <- renderText({ gene_count_text(red_genes()) })
+    output$amber_genes_count <- renderText({ gene_count_text(amber_genes()) })
+    output$unclassified_genes_count <- renderText({ gene_count_text(unclassified_genes()) })
+
     ##################### Phenotype
     # Add multiple IDs to the phenotype list
     observeEvent(input$phenotype_add, {

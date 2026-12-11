@@ -7,6 +7,30 @@ logs_dir <- if (nzchar(Sys.getenv("HOME"))) file.path(Sys.getenv("HOME"), ".puzz
 dir.create(logs_dir, showWarnings = FALSE, recursive = TRUE)
 setup_app_logging(level = "debug", logs_dir = logs_dir, older_than_days = 100, console = TRUE)
 
+# The main tab row. Kept as a list so that the "+ Shortcut" menu can list the
+# tabs inside these (R/shortcuts.R).
+main_tabs <- list(
+  tabPanel("Home", home_ui("home")),
+  tabPanel("Filter", selectFiltersUI("filter")),
+  tabPanel("SNV/Indel", dataUI("snv_variants")),
+  tabPanel("SV", dataUI("sv_variants")),
+  tabPanel("IGV", igvUI("igv")),
+  tabPanel("PanelApp", dataUI("panel_app")),
+  tabPanel("Phenotype", dataUI("phenotype")),
+  tabPanel("QC Plots", qcPlots("qc_plots")),
+  tabPanel(
+    "Help",
+    tabsetPanel(
+      id = "help_tabs",
+      tabPanel("Raw Filter", rawFilterUI("raw_filter")),
+      tabPanel("Custom Annotation", customUI("custom_tab")),
+      tabPanel("Logs", log_viewer_ui("log")),
+      tabPanel("About", aboutUI("about"))
+    )
+  )
+)
+shortcuts <- shortcut_targets(main_tabs, "main_tabs")
+
 ui <- fluidPage(
   shinybusy::add_busy_spinner(spin = "fading-circle", position = "bottom-right"),
   tags$script(HTML("
@@ -130,24 +154,9 @@ ui <- fluidPage(
   ),
   tabsetPanel(
     id = "main_tabs",
-    tabPanel("Home", home_ui("home")),
-    tabPanel("Filter", selectFiltersUI("filter")),
-    tabPanel("SNV/Indel", dataUI("snv_variants")),
-    tabPanel("SV", dataUI("sv_variants")),
-    tabPanel("IGV", igvUI("igv")),
-    tabPanel("PanelApp", dataUI("panel_app")),
-    tabPanel("Phenotype", dataUI("phenotype")),
-    tabPanel("QC Plots", qcPlots("qc_plots")),
-    tabPanel(
-      "Help",
-      tabsetPanel(
-        id = "help_tabs",
-        tabPanel("Raw Filter", rawFilterUI("raw_filter")),
-        tabPanel("Custom Annotation", customUI("custom_tab")),
-        tabPanel("Logs", log_viewer_ui("log")),
-        tabPanel("About", aboutUI("about"))
-      )
-    )
+    !!!main_tabs,
+    # "+ Shortcut" and the shortcut links, right of Help (R/shortcuts.R)
+    !!!shortcuts_ui("shortcuts", shortcuts)
   )
   ) # div.puzzleapp-tabbar
   ) # tags$main
@@ -224,6 +233,7 @@ server <- function(input, output, session) {
   start_session_logger(session, logs_dir = logs_dir, prefix = "session", console = TRUE)
   log_info(sprintf("Writing session logs to directory: %s", logs_dir))
   messages_server("messages")
+  shortcuts_server("shortcuts", shortcuts)
 
   # Shared storage (plain variables) and reactive version token
   shared_store <- new.env(parent = emptyenv())

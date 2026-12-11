@@ -288,14 +288,17 @@ svOptsUI <- function(ns) {
   )
 }
 
-panelBox <- function(id, label, color = "black", width = "100%", height = "30vh") {
+# count = TRUE adds an inline output "<id>_count" after the label, for the
+# server to fill (e.g. the number of genes in the box).
+panelBox <- function(id, label, color = "black", width = "100%", height = "30vh", count = FALSE) {
   boxStyle <- paste("overflow-y: auto; max-height: calc(100% - 30px); color:", color, ";")
   panelStyle <- paste("width:", width, "; height:", height, "; padding: 5px;")
   if (is.null(label)) {
     labelUI <- NULL
   } else {
     labelStyle <- "font-weight: bold; margin-bottom: 5px;"
-    labelUI <- div(style = labelStyle, label)
+    countUI <- if (count) textOutput(paste0(id, "_count"), inline = TRUE)
+    labelUI <- div(style = labelStyle, label, countUI)
   }
   wellPanel(labelUI, div(style = boxStyle, textOutput(id)), style = panelStyle)
 }
@@ -307,10 +310,10 @@ panelAppOptsUI <- function(ns) {
     textInput(ns("substract_panelapp_genes"), "Subtract genes from PanelApp Gene list (semi-colon separated):", value = "", width = "100%"),
     br(),
     fluidRow(
-      column(3, panelBox(ns("unclassified_genes"), "Unclassified genes:", "#595959")),
-      column(3, panelBox(ns("green_genes"), "Green genes:", "green")),
-      column(3, panelBox(ns("red_genes"), "Red genes:", "#c0392b")),
-    column(3, panelBox(ns("amber_genes"), "Amber genes:", "#7d5a00"))
+      column(3, panelBox(ns("unclassified_genes"), "Unclassified genes:", "#595959", count = TRUE)),
+      column(3, panelBox(ns("green_genes"), "Green genes:", "green", count = TRUE)),
+      column(3, panelBox(ns("red_genes"), "Red genes:", "#c0392b", count = TRUE)),
+      column(3, panelBox(ns("amber_genes"), "Amber genes:", "#7d5a00", count = TRUE))
     ),
     fluidRow(
       column(12, textInput(ns("custom_genes"), "Custom genes (semi-colon separated):", value = "", width = "100%"))
