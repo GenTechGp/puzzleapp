@@ -507,6 +507,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     output$red_genes_count <- renderText({ gene_count_text(red_genes()) })
     output$amber_genes_count <- renderText({ gene_count_text(amber_genes()) })
     output$unclassified_genes_count <- renderText({ gene_count_text(unclassified_genes()) })
+    # Names typed so far, split as at Apply; not checked against the data until then
+    output$custom_genes_count <- renderText({ gene_count_text(parse_gene_list(input$custom_genes)) })
 
     ##################### Phenotype
     # Add multiple IDs to the phenotype list

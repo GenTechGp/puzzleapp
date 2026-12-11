@@ -316,7 +316,9 @@ panelAppOptsUI <- function(ns) {
       column(3, panelBox(ns("amber_genes"), "Amber genes:", "#7d5a00", count = TRUE))
     ),
     fluidRow(
-      column(12, textInput(ns("custom_genes"), "Custom genes (semi-colon separated):", value = "", width = "100%"))
+      column(12, textInput(ns("custom_genes"),
+                           tagList("Custom genes (semi-colon separated):", textOutput(ns("custom_genes_count"), inline = TRUE)),
+                           value = "", width = "100%"))
     ),
     fluidRow(
       column(6, checkboxInput(ns("treat_negative"), "Consider PanelApp genes and Custom genes as negative", value = FALSE, width = "100%")),
