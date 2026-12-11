@@ -307,7 +307,9 @@ panelAppOptsUI <- function(ns) {
   tagList(
     selectizeInput(ns("panelapp"), "PanelApp Gene list:", choices = character(0), selected = "", multiple = TRUE, options = list(plugins = c("drag_drop")), width = "100%"),
     selectizeInput(ns("substract_panelapp_gene_lists"), "Subtract gene lists from PanelApp Gene list:", choices = character(0), selected = "", multiple = TRUE, options = list(plugins = c("drag_drop")), width = "100%"),
-    textInput(ns("substract_panelapp_genes"), "Subtract genes from PanelApp Gene list (semi-colon separated):", value = "", width = "100%"),
+    textInput(ns("substract_panelapp_genes"),
+              tagList("Subtract genes from PanelApp Gene list (semi-colon separated):", textOutput(ns("substract_panelapp_genes_count"), inline = TRUE)),
+              value = "", width = "100%"),
     br(),
     fluidRow(
       column(3, panelBox(ns("unclassified_genes"), "Unclassified genes:", "#595959", count = TRUE)),
@@ -336,7 +338,7 @@ phenotypeOptsUI <- function(ns) {
       actionButton(ns("phenotype_add"), NULL, icon("plus")),
       actionButton(ns("phenotype_remove"), NULL, icon("minus")),
       br(),
-      panelBox(ns("phenotype"), NULL, height = "10vh")
+      panelBox(ns("phenotype"), "Selected HPO terms:", height = "10vh", count = TRUE)
       )
     )
   )

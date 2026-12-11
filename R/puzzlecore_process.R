@@ -305,6 +305,9 @@ puzzlecore_load_panel_app_data <- function(file) {
   panel_app_genes <- data.table::copy(panel_app)
   panel_app_genes[, Sources := str_extract(Sources, "Expert Review ([[:alnum:].]+)")]
   panel_app_genes[, Sources := str_remove(Sources, "Expert Review ")]
+  # PanelApp sometimes writes the rating in lower case ("Expert Review green"):
+  # store it as Green/Amber/Red, which the Filter tab's gene boxes match on.
+  panel_app_genes[!is.na(Sources), Sources := paste0(toupper(substr(Sources, 1, 1)), tolower(substring(Sources, 2)))]
   panel_app_genes[, Model_Of_Inheritance := tstrsplit(panel_app$Model_Of_Inheritance, ",")[[1]]]
   panel_app_genes <- as.data.table(panel_app_genes)
   panel_app_genes

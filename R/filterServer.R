@@ -1,3 +1,11 @@
+# Choices for the PanelApp list dropdowns, in file order. The value is the list
+# name (Level4), which filters, sessions and YAML store; the label adds the
+# number of genes in the list, each counted once, e.g. "Epilepsy (412)".
+panel_list_choices <- function(panel_app_genes) {
+  counts <- panel_app_genes[, .(n = data.table::uniqueN(Entity_Name)), by = Level4]
+  c("", stats::setNames(counts$Level4, sprintf("%s (%d)", counts$Level4, counts$n)))
+}
+
 #' Filter Tab Server
 #' @param id Module ID
 #' @param shared_store A reactiveValues object to share data across modules
@@ -420,7 +428,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       panel_app_genes <- shared_store$panel_app_genes
       if(is.null(panel_app_genes)) return(NULL)
       cat("[filtServer] Observing panel_app_genes for updates\n")
-      locs <- c("", unique(panel_app_genes$Level4))
+      locs <- panel_list_choices(panel_app_genes)
       updateSelectizeInput(session, "panelapp", choices = locs, selected = NULL)
       updateSelectizeInput(session, "substract_panelapp_gene_lists", choices = locs, selected = NULL)
       cat("[filtServer] Updated PanelApp selection options\n")
@@ -501,14 +509,15 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     output$amber_genes <- renderText({ paste(amber_genes(), collapse = "; ") })
     output$unclassified_genes <- renderText({ paste(unclassified_genes(), collapse = "; ") })
 
-    # Gene counts shown after each box label, e.g. "Green genes: (12)"
-    gene_count_text <- function(genes) sprintf("(%d)", length(genes))
-    output$green_genes_count <- renderText({ gene_count_text(green_genes()) })
-    output$red_genes_count <- renderText({ gene_count_text(red_genes()) })
-    output$amber_genes_count <- renderText({ gene_count_text(amber_genes()) })
-    output$unclassified_genes_count <- renderText({ gene_count_text(unclassified_genes()) })
+    # Counts shown after a label, e.g. "Green genes: (12)"
+    count_text <- function(x) sprintf("(%d)", length(x))
+    output$green_genes_count <- renderText({ count_text(green_genes()) })
+    output$red_genes_count <- renderText({ count_text(red_genes()) })
+    output$amber_genes_count <- renderText({ count_text(amber_genes()) })
+    output$unclassified_genes_count <- renderText({ count_text(unclassified_genes()) })
     # Names typed so far, split as at Apply; not checked against the data until then
-    output$custom_genes_count <- renderText({ gene_count_text(parse_gene_list(input$custom_genes)) })
+    output$custom_genes_count <- renderText({ count_text(parse_gene_list(input$custom_genes)) })
+    output$substract_panelapp_genes_count <- renderText({ count_text(parse_gene_list(input$substract_panelapp_genes)) })
 
     ##################### Phenotype
     # Add multiple IDs to the phenotype list
@@ -525,7 +534,6 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         valid_new_ids <- new_ids[new_ids %in% phenotype_data$hpo_id & !(new_ids %in% current_ids)]
         if (length(valid_new_ids) > 0) {
           phenos(c(current_ids, valid_new_ids))
-          updateTextInput(session, "phenotype_var", value = "")
         }
       }
     })
@@ -542,14 +550,13 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         updated_ids <- setdiff(current_ids, ids_to_remove)
         # Update the current phenotype terms list
         phenos(updated_ids)
-        # Clear the input field
-        updateTextInput(session, "phenotype_var", value = "")
       }
     })
     # Display the list of HPO terms
     output$phenotype <- renderText({
       paste(phenos(), collapse="; ")
     })
+    output$phenotype_count <- renderText({ count_text(phenos()) })
 
     ##################### Pre-saved searches
     saved_filters <- ".puzzleapp/saved_filters"
