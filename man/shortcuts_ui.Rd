@@ -15,7 +15,7 @@ shortcuts_ui(id, targets)
 A list of \code{bslib} nav items.
 }
 \description{
-The "+ Shortcut" menu, which lists \code{targets} under the names of the tabs
+The "+" (Add a shortcut) menu, which lists \code{targets} under the names of the tabs
 they sit in, and the place for the shortcut links. Both go on the main tab
 row: pass the result to the main \code{tabsetPanel()} after its tabs, spliced
 with \verb{!!!}. Nothing when there are no targets.

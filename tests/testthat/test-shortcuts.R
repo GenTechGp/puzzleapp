@@ -1,7 +1,7 @@
 library(testthat)
 
 # =============================================================================
-# Shortcuts ("+ Shortcut" on the main tab row): links to tabs inside other tabs
+# Shortcuts ("+" menu, "Add a shortcut", on the main tab row): links to tabs inside other tabs
 # (e.g. Help > Logs) that open those tabs (R/shortcuts.R).
 # =============================================================================
 
@@ -58,7 +58,10 @@ test_that("shortcuts_ui puts the menu, with a heading per group, and the links o
   targets <- puzzleapp::shortcut_targets(example_tabs(), "main_tabs")
   html <- as.character(shiny::tabsetPanel(id = "main_tabs", !!!example_tabs(), !!!puzzleapp::shortcuts_ui("shortcuts", targets)))
 
-  menu <- regexpr("+ Shortcut", html, fixed = TRUE)
+  menu <- regexpr('title="Add a shortcut"', html, fixed = TRUE)
+  # a "+" to see, words for screen readers
+  expect_match(html, '<span aria-hidden="true">+</span>', fixed = TRUE)
+  expect_match(html, '<span class="sr-only">Add a shortcut</span>', fixed = TRUE)
   expect_gt(menu, regexpr('data-value="Help"', html, fixed = TRUE))  # right of Help
   expect_gt(regexpr('id="shortcuts-links"', html, fixed = TRUE), menu)  # links right of the menu
   expect_match(html, '<li class="dropdown-header">Help</li>', fixed = TRUE)

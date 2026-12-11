@@ -1,8 +1,8 @@
-# Shortcuts to tabs inside other tabs (e.g. Help > Logs). "+ Shortcut" on the
-# main tab row, right of Help, lists those tabs; picking one adds a link to the
-# row, right of "+ Shortcut", that opens the tab, and the × on the link
-# removes it. The links belong to the browser session and are kept in memory
-# only; a page reload starts without any.
+# Shortcuts to tabs inside other tabs (e.g. Help > Logs). A "+" menu ("Add a
+# shortcut") on the main tab row, right of Help, lists those tabs; picking one
+# adds a link to the row, right of the "+", that opens the tab, and the × on
+# the link removes it. The links belong to the browser session and are kept
+# in memory only; a page reload starts without any.
 #
 # The list is read from the main tabs as the app builds them
 # (shortcut_targets()), so a tab added to a tabset that has an id is listed
@@ -84,7 +84,7 @@ shortcut_targets <- function(tabs, tabset_id) {
 
 #' Shortcuts UI
 #'
-#' The "+ Shortcut" menu, which lists `targets` under the names of the tabs
+#' The "+" (Add a shortcut) menu, which lists `targets` under the names of the tabs
 #' they sit in, and the place for the shortcut links. Both go on the main tab
 #' row: pass the result to the main `tabsetPanel()` after its tabs, spliced
 #' with `!!!`. Nothing when there are no targets.
@@ -103,10 +103,30 @@ shortcuts_ui <- function(id, targets) {
     if (i == 1 || group != targets[[i - 1]]$group) items <- c(items, list(group))
     items <- c(items, list(bslib::nav_item(shiny::actionLink(ns(paste0("add_", i)), targets[[i]]$label))))
   }
+  # A "+" to keep the tab row short. nav_menu() takes no attributes for its
+  # toggle, so the tooltip is on the label, which also draws the caret (see
+  # the CSS below); screen readers get the words.
+  label <- shiny::tags$span(
+    class = "puzzleapp-shortcut-add", title = "Add a shortcut",
+    shiny::tags$span("+", `aria-hidden` = "true"),
+    shiny::tags$span(class = "sr-only", "Add a shortcut"),
+    shiny::tags$b(class = "caret")
+  )
   list(
-    bslib::nav_menu("+ Shortcut", !!!items),
+    bslib::nav_menu(label, !!!items, value = ns("menu")),
     bslib::nav_item(
       shiny::tags$head(shiny::tags$style(shiny::HTML("
+      /* The \"+\" label covers its whole toggle, padding (.nav > li > a:
+         10px 15px) and caret included, so its tooltip shows anywhere on it.
+         nav_menu()'s own caret, after the label, is hidden. */
+      .puzzleapp-shortcut-add {
+          display: inline-block;
+          margin: -10px -15px;
+          padding: 10px 15px;
+      }
+      .puzzleapp-shortcut-add + .caret {
+          display: none;
+      }
       /* A tab's size (.nav-tabs > li > a), with a dashed outline so a
          shortcut does not pass for a tab of its own */
       .puzzleapp-shortcut {
@@ -136,7 +156,7 @@ shortcuts_ui <- function(id, targets) {
 
 #' Shortcuts server
 #'
-#' Adds a shortcut link when its tab is picked in the "+ Shortcut" menu (once
+#' Adds a shortcut link when its tab is picked in the "+" menu (once
 #' each, in the order picked), opens the tab when the link is clicked and
 #' removes the link on its ×.
 #'

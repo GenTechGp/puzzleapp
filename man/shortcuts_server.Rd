@@ -12,7 +12,7 @@ shortcuts_server(id, targets)
 \item{targets}{The \code{targets} given to \code{\link[=shortcuts_ui]{shortcuts_ui()}}.}
 }
 \description{
-Adds a shortcut link when its tab is picked in the "+ Shortcut" menu (once
+Adds a shortcut link when its tab is picked in the "+" menu (once
 each, in the order picked), opens the tab when the link is clicked and
 removes the link on its ×.
 }

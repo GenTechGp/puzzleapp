@@ -7,7 +7,7 @@ logs_dir <- if (nzchar(Sys.getenv("HOME"))) file.path(Sys.getenv("HOME"), ".puzz
 dir.create(logs_dir, showWarnings = FALSE, recursive = TRUE)
 setup_app_logging(level = "debug", logs_dir = logs_dir, older_than_days = 100, console = TRUE)
 
-# The main tab row. Kept as a list so that the "+ Shortcut" menu can list the
+# The main tab row. Kept as a list so that the "+" (Add a shortcut) menu can list the
 # tabs inside these (R/shortcuts.R).
 main_tabs <- list(
   tabPanel("Home", home_ui("home")),
@@ -155,7 +155,7 @@ ui <- fluidPage(
   tabsetPanel(
     id = "main_tabs",
     !!!main_tabs,
-    # "+ Shortcut" and the shortcut links, right of Help (R/shortcuts.R)
+    # "+" (Add a shortcut) menu and the shortcut links, right of Help (R/shortcuts.R)
     !!!shortcuts_ui("shortcuts", shortcuts)
   )
   ) # div.puzzleapp-tabbar
