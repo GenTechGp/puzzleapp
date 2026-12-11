@@ -283,19 +283,20 @@ puzzlecore_read_variant_tsv <- function(file_path, nthreads, snv=TRUE, add_svlog
 #' @return A data.table containing the processed PanelApp gene data.
 #' @examples
 #' # panel_app_genes <- puzzlecore_load_panel_app_data("path/to/panelapp_file.tsv")
-#' # Processed behavior of the Sources column:
-#' # Original Sources              -> Processed Sources
-#' # ------------------------------------------------
-#' # "Expert Review Green"         -> "Green"
-#' # "Expert Review Red"           -> "Red"
-#' # Other                      -> Unclassified"
+#' # Sources is replaced by the rating in GEL_Status:
+#' # GEL_Status  -> Sources
+#' # ----------------------
+#' # 3           -> "Green"
+#' # 2           -> "Amber"
+#' # 1           -> "Red"
+#' # other       -> NA (Unclassified)
 #' @export
 puzzlecore_load_panel_app_data <- function(file) {
   stopifnot(file.exists(file))
   # read as data.table and ensure it's data.table-aware
   panel_app <- data.table::fread(file, header = TRUE, data.table = TRUE, nThread = nthreads)
   # required columns
-  required_cols <- c("Entity_Name", "Sources", "Level4", "Model_Of_Inheritance")
+  required_cols <- c("Entity_Name", "Sources", "Level4", "Model_Of_Inheritance", "GEL_Status")
   missing <- setdiff(required_cols, names(panel_app))
   if (length(missing) > 0) {
     warning("Missing required columns in PanelApp file: ", paste(missing, collapse = ", "))
@@ -303,11 +304,13 @@ puzzlecore_load_panel_app_data <- function(file) {
   }
   # keep all the columns (not only the required ones)
   panel_app_genes <- data.table::copy(panel_app)
-  panel_app_genes[, Sources := str_extract(Sources, "Expert Review ([[:alnum:].]+)")]
-  panel_app_genes[, Sources := str_remove(Sources, "Expert Review ")]
-  # PanelApp sometimes writes the rating in lower case ("Expert Review green"):
-  # store it as Green/Amber/Red, which the Filter tab's gene boxes match on.
-  panel_app_genes[!is.na(Sources), Sources := paste0(toupper(substr(Sources, 1, 1)), tolower(substring(Sources, 2)))]
+  # The rating is GEL_Status, PanelApp's current rating of the entity in the
+  # panel (3 = Green, 2 = Amber, 1 = Red), the colour PanelApp itself shows.
+  # Sources lists every evidence name, alphabetically, so it can hold several
+  # "Expert Review <colour>" entries and is not used for the rating. Sources
+  # is replaced by the colour, which the Filter tab's gene boxes match on.
+  gel_colours <- c("3" = "Green", "2" = "Amber", "1" = "Red")
+  panel_app_genes[, Sources := unname(gel_colours[as.character(GEL_Status)])]
   panel_app_genes[, Model_Of_Inheritance := tstrsplit(panel_app$Model_Of_Inheritance, ",")[[1]]]
   panel_app_genes <- as.data.table(panel_app_genes)
   panel_app_genes

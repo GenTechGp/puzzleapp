@@ -19,10 +19,11 @@ This function loads PanelApp data from a specified file and processes it to extr
 }
 \examples{
 # panel_app_genes <- puzzlecore_load_panel_app_data("path/to/panelapp_file.tsv")
-# Processed behavior of the Sources column:
-# Original Sources              -> Processed Sources
-# ------------------------------------------------
-# "Expert Review Green"         -> "Green"
-# "Expert Review Red"           -> "Red"
-# Other                      -> Unclassified"
+# Sources is replaced by the rating in GEL_Status:
+# GEL_Status  -> Sources
+# ----------------------
+# 3           -> "Green"
+# 2           -> "Amber"
+# 1           -> "Red"
+# other       -> NA (Unclassified)
 }
