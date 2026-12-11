@@ -26,6 +26,11 @@ add_extra_columns <- function(dt, snv = TRUE) {
   dt
 }
 
+# Per-sample bases a table may lack because preprocessing only started writing
+# them later: PS (phase set, BUG-13). A TSV made before that still loads,
+# without the columns; re-running run_preprocess() adds them.
+OPTIONAL_SUFFIX_BASES <- c("PS")
+
 check_data <- function(label, data, table_schema) {
   table_schema[, has_suffix := as.integer(has_suffix)]
   orig_names <- names(data)
@@ -51,6 +56,8 @@ check_data <- function(label, data, table_schema) {
   prefixes <- if (length(suffix_bases)) paste0(suffix_bases, "_") else character(0)
   base_has_cols <- function(base) any(startsWith(orig_names, paste0(base, "_")))
   missing_bases <- suffix_bases[!vapply(suffix_bases, base_has_cols, logical(1))]
+  absent_optional <- intersect(missing_bases, OPTIONAL_SUFFIX_BASES)
+  missing_bases <- setdiff(missing_bases, OPTIONAL_SUFFIX_BASES)
   if (length(missing_bases)) {
     stop("Missing required suffix columns for base(s): ", paste(missing_bases, collapse = ", "))
   }
@@ -84,6 +91,10 @@ check_data <- function(label, data, table_schema) {
     for (col in dropped_cols) {
       cat(" - ", col, "\n")
     }
+  }
+  if (length(absent_optional)) {
+    cat(sprintf("Optional per-sample columns absent: %s (TSV preprocessed before they were added; re-run run_preprocess() to get them)\n",
+                paste(absent_optional, collapse = ", ")))
   }
 
   # check if column data types match the schema; if not report; no conversion done here

@@ -75,6 +75,24 @@ test_that("a has_suffix base with no matching column is an error", {
   )
 })
 
+test_that("an optional has_suffix base (PS) may be absent and is not invented", {
+  # TSVs preprocessed before PS was written (BUG-13) must still load
+  s <- schema_of(name = c("ID", "GQ", "PS"), has_suffix = c(0, 1, 1),
+                 default_type = c("string", "integer", "integer"))
+  out <- check_output("t", data.table(ID = "a", GQ_1 = 1L), s)
+  expect_true(any(grepl("Optional per-sample columns absent: PS", out)))
+  res <- quiet_check("t", data.table(ID = "a", GQ_1 = 1L), s)
+  expect_false(any(startsWith(names(res), "PS_")))
+  # present, it is kept like any per-sample column
+  res <- quiet_check("t", data.table(ID = "a", GQ_1 = 1L, PS_1 = 5L, PS_2 = NA_integer_), s)
+  expect_true(all(c("PS_1", "PS_2") %in% names(res)))
+  # a required base is still an error when PS is there
+  expect_error(
+    invisible(capture.output(puzzleapp:::check_data("t", data.table(ID = "a", PS_1 = 5L), s))),
+    "Missing required suffix columns for base\\(s\\): GQ$"
+  )
+})
+
 # =============================================================================
 # check_data() — type reporting
 # =============================================================================

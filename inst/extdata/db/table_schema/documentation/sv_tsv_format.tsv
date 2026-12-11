@@ -10,6 +10,7 @@ QUAL	Variant quality score summarising SV call confidence.	60	≥ 0 (phred-scale
 FILTER	VCF FILTER status for the SV call (PASS or filter labels).	GT	PASS or semicolon-separated filter labels	Variant caller		string	string		0	0
 GT_n	Sample genotype for the SV (e.g. 0/1, 1/1, phased forms 0|1).	0|1	0/0, 0/1, 1/1, 1/2, … and/or phased forms 0|1, 1|0	Variant caller		string	string (genotype)	Yes	1	0
 GQ_n	Genotype quality for sample n (phred-scaled).	20	integer ≥ 0	Variant caller		integer	integer		1	0
+PS_n	Phase set of sample n: the ID of the phasing block the SV genotype belongs to (VCF FORMAT/PS). With Sniffles --phase it is taken from the haplotagged reads, so it matches the SNV phase sets of the VCF used to haplotag the BAM.	10108	integer ≥ 0	Variant caller (Sniffles --phase)	Empty, or 0 as the Sniffles header allows, when the call is not phased. Tables preprocessed before PS was added have no PS_n columns; re-run run_preprocess() to add them.	integer	integer		1	0
 DP_n	Total read depth for sample n at the SV locus.		integer ≥ 0	Variant caller		integer	integer		1	0
 AD_n	Alternate-allele read depth for sample n (supporting reads for the SV).		integer ≥ 0	Variant caller		integer	integer		1	0
 VAF_n	Variant allele fraction for sample n (supporting reads / total reads).		0-1	Variant caller		float	numeric (float)		1	0

@@ -4,6 +4,7 @@ GQ	GQ_n	FORMAT	FALSE	Per-sample genotype quality
 AD	AD_n	FORMAT	FALSE	Per-sample alt allele depth
 DP	DP_n	FORMAT	FALSE	Per-sample total depth
 AD,DP	VAF_n	FORMAT	FALSE	VAF = AD / DP
+PS	PS_n	FORMAT	FALSE	Per-sample phase set (phasing block ID); missing when the call is not phased
 Gene	GENE_ID	CSQ	FALSE	Ensembl gene ID
 SYMBOL	GENE_SYMBOL	CSQ	FALSE	HGNC gene symbol
 Feature	TRANSCRIPT	CSQ	FALSE	Transcript ID

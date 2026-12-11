@@ -468,10 +468,12 @@ process_snv_data <- function(snvs_vcf, pedigree_data,
   vaf_cols <- paste0("VAF_", seq_len(num_samples))
   gt_cols  <- paste0("GT_", seq_len(num_samples))
   gq_cols  <- paste0("GQ_", seq_len(num_samples))
+  ps_cols  <- paste0("PS_", seq_len(num_samples))
 
-  # GQ: the VCF writes "." for a no-call, which is NA here (mirrors the SV path)
-  for (gq_col in intersect(gq_cols, names(snvs_data_melt))) {
-    snvs_data_melt[, (gq_col) := suppressWarnings(as.integer(snvs_data_melt[[gq_col]]))]
+  # GQ and PS: the VCF writes "." for a no-call or an unphased call, which is
+  # NA here (mirrors the SV path)
+  for (int_col in intersect(c(gq_cols, ps_cols), names(snvs_data_melt))) {
+    snvs_data_melt[, (int_col) := suppressWarnings(as.integer(snvs_data_melt[[int_col]]))]
   }
 
   if ("VAF_n" %in% mapping$output_column) {
@@ -645,13 +647,14 @@ process_snv_data <- function(snvs_vcf, pedigree_data,
     Acceptor_Gain  = suppressWarnings(as.numeric(Acceptor_Gain))
   )]
 
-  # AD/DP/GQ come straight from the FORMAT cast and VAF_n may be unmapped, so
-  # any of them can be absent. GT is required = TRUE and is left to fail.
-  snvs_data_melt <- ensure_sample_columns(snvs_data_melt, c(ad_cols, dp_cols, gq_cols), NA_integer_)
+  # AD/DP/GQ/PS come straight from the FORMAT cast and VAF_n may be unmapped,
+  # so any of them can be absent (PS when the VCF is not phased). GT is
+  # required = TRUE and is left to fail.
+  snvs_data_melt <- ensure_sample_columns(snvs_data_melt, c(ad_cols, dp_cols, gq_cols, ps_cols), NA_integer_)
   snvs_data_melt <- ensure_sample_columns(snvs_data_melt, vaf_cols, NA_real_)
 
   full <- cbind(core,
-                snvs_data_melt[, c(ad_cols, dp_cols, vaf_cols, gt_cols, gq_cols), with = FALSE])
+                snvs_data_melt[, c(ad_cols, dp_cols, vaf_cols, gt_cols, gq_cols, ps_cols), with = FALSE])
 
   full[, CLINVAR := stringr::str_replace_all(CLINVAR, "&", ",")]
   full[CLINVAR == "", CLINVAR := NA]
@@ -798,6 +801,7 @@ process_sv_data <- function(svs_vcf, pedigree_data,
   vaf_cols <- paste0("VAF_", seq_len(num_samples))
   gt_cols  <- paste0("GT_", seq_len(num_samples))
   gq_cols  <- paste0("GQ_", seq_len(num_samples))
+  ps_cols  <- paste0("PS_", seq_len(num_samples))
 
   dv_row <- mapping[field_type == "FORMAT_SV" & output_column == "AD_n"]
   dp_row <- mapping[field_type == "FORMAT_SV" & output_column == "DP_n"]
@@ -808,7 +812,8 @@ process_sv_data <- function(svs_vcf, pedigree_data,
   for (i in seq_len(num_samples)) {
     dv_col <- paste0(dv_field, i)
     dr_col <- paste0(dr_field, i)
-    gq_col <- paste0("GQ_", i)
+    gq_col <- gq_cols[i]
+    ps_col <- ps_cols[i]
 
     # A sample with no support for a merged call carries "." in every FORMAT
     # subfield, which is legitimately NA here, so the coercion warning is
@@ -825,6 +830,11 @@ process_sv_data <- function(svs_vcf, pedigree_data,
     }
     if (gq_col %in% names(svs_data_melt)) {
       svs_data_melt[, (gq_col) := suppressWarnings(as.integer(svs_data_melt[[gq_col]]))]
+    }
+    # PS is kept as written: "." (NA) or, per the Sniffles header, 0 when the
+    # call is not phased
+    if (ps_col %in% names(svs_data_melt)) {
+      svs_data_melt[, (ps_col) := suppressWarnings(as.integer(svs_data_melt[[ps_col]]))]
     }
     if (!is.null(dv) && !is.null(dr)) {
       depth <- dv + dr
@@ -929,13 +939,14 @@ process_sv_data <- function(svs_vcf, pedigree_data,
     CONSENSUS_REPEAT, FINAL_CLASSIFICATION
   )]
 
-  # GQ comes straight from the FORMAT cast, so it can be absent; AD/DP/VAF are
-  # created above either way. GT is required = TRUE and is left to fail.
-  svs_data_melt <- ensure_sample_columns(svs_data_melt, c(ad_cols, dp_cols, gq_cols), NA_integer_)
+  # GQ and PS come straight from the FORMAT cast, so they can be absent (PS
+  # when the calls are not phased); AD/DP/VAF are created above either way.
+  # GT is required = TRUE and is left to fail.
+  svs_data_melt <- ensure_sample_columns(svs_data_melt, c(ad_cols, dp_cols, gq_cols, ps_cols), NA_integer_)
   svs_data_melt <- ensure_sample_columns(svs_data_melt, vaf_cols, NA_real_)
 
   full <- cbind(core,
-                svs_data_melt[, c(ad_cols, dp_cols, vaf_cols, gt_cols, gq_cols), with = FALSE])
+                svs_data_melt[, c(ad_cols, dp_cols, vaf_cols, gt_cols, gq_cols, ps_cols), with = FALSE])
 
   # --- SVlog merge ---------------------------------------------------------
   if (!is.null(svlog_dt)) {

@@ -4,6 +4,7 @@ GQ	GQ_n	FORMAT_SV	FALSE	Per-sample genotype quality
 DV	AD_n	FORMAT_SV	FALSE	Variant support reads (alt depth)
 DV,DR	DP_n	FORMAT_SV	FALSE	DP = DV + DR (variant + reference reads)
 DV,DR	VAF_n	FORMAT_SV	FALSE	VAF = DV / (DV + DR)
+PS	PS_n	FORMAT_SV	FALSE	Per-sample phase set (phasing block ID); missing or 0 when the call is not phased
 Gene	GENE_ID	CSQ	FALSE	Ensembl gene ID
 SYMBOL	GENE_SYMBOL	CSQ	FALSE	HGNC gene symbol
 Feature	TRANSCRIPT	CSQ	FALSE	Transcript ID

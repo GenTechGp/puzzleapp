@@ -43,4 +43,5 @@ DP	1	integer
 VAF	1	float
 GT	1	string
 GQ	1	integer
+PS	1	integer
 alt_allele_count	1	integer
