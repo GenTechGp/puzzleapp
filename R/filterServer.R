@@ -515,6 +515,9 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     output$red_genes_count <- renderText({ count_text(red_genes()) })
     output$amber_genes_count <- renderText({ count_text(amber_genes()) })
     output$unclassified_genes_count <- renderText({ count_text(unclassified_genes()) })
+    # Shows the Unclassified box; computed even while the PanelApp options are collapsed
+    output$has_unclassified <- reactive({ length(unclassified_genes()) > 0 })
+    outputOptions(output, "has_unclassified", suspendWhenHidden = FALSE)
     # Names typed so far, split as at Apply; not checked against the data until then
     output$custom_genes_count <- renderText({ count_text(parse_gene_list(input$custom_genes)) })
     output$substract_panelapp_genes_count <- renderText({ count_text(parse_gene_list(input$substract_panelapp_genes)) })

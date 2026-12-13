@@ -312,10 +312,14 @@ panelAppOptsUI <- function(ns) {
               value = "", width = "100%"),
     br(),
     fluidRow(
-      column(3, panelBox(ns("unclassified_genes"), "Unclassified genes:", "#595959", count = TRUE)),
-      column(3, panelBox(ns("green_genes"), "Green genes:", "green", count = TRUE)),
-      column(3, panelBox(ns("red_genes"), "Red genes:", "#c0392b", count = TRUE)),
-      column(3, panelBox(ns("amber_genes"), "Amber genes:", "#7d5a00", count = TRUE))
+      column(4, panelBox(ns("green_genes"), "Green genes:", "green", count = TRUE)),
+      column(4, panelBox(ns("amber_genes"), "Amber genes:", "#7d5a00", count = TRUE)),
+      column(4, panelBox(ns("red_genes"), "Red genes:", "#c0392b", count = TRUE))
+    ),
+    # Shown only when it has genes: PanelApp downloads rate every entry (GEL_Status 1-3)
+    conditionalPanel(
+      "output.has_unclassified", ns = ns,
+      fluidRow(column(12, panelBox(ns("unclassified_genes"), "Unclassified genes:", "#595959", height = "10vh", count = TRUE)))
     ),
     fluidRow(
       column(12, textInput(ns("custom_genes"),
