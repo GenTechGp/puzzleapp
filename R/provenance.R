@@ -39,14 +39,19 @@ rows_key <- function(df) {
 
 # Canonical form for hashing a parsed filter: list names sorted, character
 # vectors sorted and de-duplicated (order and repeats never change a filter's
-# meaning), tables reduced to rows_key().
+# meaning), tables reduced to rows_key(). Named-list entries that end up empty
+# (NULL, no values, or only "") are left out: a key that is not set hashes as
+# if it did not exist, so adding a filter key leaves the hash of every filter
+# that does not set it unchanged. FALSE and 0 are values and still count.
+# Unnamed lists keep every element, since there position matters.
 canonical_value <- function(x) {
   if (is.data.frame(x)) return(rows_key(x))
   if (is.list(x)) {
-    if (!is.null(names(x))) x <- x[order(names(x), method = "radix")]
-    return(lapply(x, canonical_value))
+    if (is.null(names(x))) return(lapply(x, canonical_value))
+    x <- lapply(x[order(names(x), method = "radix")], canonical_value)
+    return(x[lengths(x) > 0])
   }
-  if (is.character(x)) return(unique(sort_c(x[!is.na(x)])))
+  if (is.character(x)) return(unique(sort_c(x[!is.na(x) & nzchar(x)])))
   x
 }
 

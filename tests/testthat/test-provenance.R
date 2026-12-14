@@ -39,6 +39,33 @@ test_that("hash_value ignores name order, element order and repeats, not values"
   expect_false(identical(h(list(a = "x")), h(list(a = c("x", "y")))))
 })
 
+test_that("hash_value leaves out unset entries of named lists, at any depth", {
+  h <- puzzleapp:::hash_value
+  base <- list(snv = list(a = "x", n = 1), sv = list(b = "y"))
+  unset <- list(snv = list(a = "x", n = 1, k = NULL, v = character(0), s = "", e = c("", NA)),
+                sv = list(b = "y", k = NULL), extra = list(k = NULL))
+  expect_identical(h(base), h(unset))
+  # values still count, including FALSE and 0
+  expect_false(identical(h(base), h(modifyList(base, list(snv = list(k = 3))))))
+  expect_false(identical(h(list(a = "x")), h(list(a = "x", f = FALSE))))
+  expect_false(identical(h(list(a = "x")), h(list(a = "x", z = 0))))
+  # unnamed lists keep every element: position matters there
+  expect_false(identical(h(list("x", NULL)), h(list("x"))))
+})
+
+test_that("adding a filter key does not change the resolved hash of filters that do not set it", {
+  f <- parse_kv(Inheritance = "Dominant", SNV_REVEL = "0.5", PanelApp_Genes = "Heterotaxy")
+  with_key <- function(value) {
+    g <- f
+    g$snv_filters["new_key"] <- list(value)
+    g
+  }
+  h <- puzzleapp:::resolved_filter_hash
+  expect_identical(h(with_key(NULL)), h(f))
+  expect_identical(h(with_key(character(0))), h(f))
+  expect_false(identical(h(with_key(3L)), h(f)))
+})
+
 test_that("rows_key keeps rows together and ignores row and column order", {
   a <- data.frame(s = c("p", "m"), n = c("1", "2"))
   b <- data.frame(n = c("2", "1"), s = c("m", "p"))
