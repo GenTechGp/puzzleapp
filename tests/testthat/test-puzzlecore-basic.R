@@ -350,6 +350,33 @@ test_that("parse_filter_table: SNV_AlphaMissense and SNV_Use_AF are parsed (BUG-
   expect_false(snv$use_af)
 })
 
+test_that("parse_filter_table: SNV_N_Cohort_max is a whole number >= 0, blank = no filter (FEAT-07)", {
+  cap <- function(v) {
+    puzzlecore_parse_filter_table(data.table::data.table(V1 = "SNV_N_Cohort_max", V2 = v))$snv_filters$n_cohort_max
+  }
+  expect_identical(cap("3"), 3L)
+  expect_identical(cap("0"), 0L)
+  expect_identical(cap("3.0"), 3L)
+  expect_null(cap(""))
+  expect_null(cap(NA_character_))  # a blank GUI number box
+  expect_null(cap("NA"))
+  expect_null(puzzlecore_parse_filter_table(data.table::data.table(V1 = "SNV_REVEL", V2 = "0"))$snv_filters$n_cohort_max)
+  for (bad in c("-1", "2.5", "abc", "Inf")) {
+    expect_error(cap(bad), sprintf("Filter key 'SNV_N_Cohort_max' must be a whole number >= 0 (got '%s').", bad),
+                 fixed = TRUE)
+  }
+})
+
+test_that("SNV_N_Cohort_max is cleared by both Reset filters and documented (FEAT-07)", {
+  dir <- system.file("extdata", "pre_saved_filters", package = "puzzleapp")
+  for (f in c("Reset_all.tsv", "Reset_SNV_SV.tsv")) {
+    expect_identical(puzzleapp:::read_filter_file(file.path(dir, f))[["SNV_N_Cohort_max"]], "", info = f)
+  }
+  doc <- data.table::fread(system.file("extdata", "db", "table_schema", "documentation", "filter_tsv_format.tsv",
+                                       package = "puzzleapp"))
+  expect_true("SNV_N_Cohort_max" %in% doc$name)
+})
+
 test_that("parse_filter_table: retired keys are dropped with a warning (BUG-09)", {
   dt <- data.table::data.table(V1 = c("Inheritance", "SV_Inheritance"), V2 = c("Dominant/De Novo", "Homozygous Recessive"))
   expect_warning(result <- puzzlecore_parse_filter_table(dt), "'SV_Inheritance' has no effect", fixed = TRUE)

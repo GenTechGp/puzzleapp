@@ -92,7 +92,8 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
         return()
       }
 
-      filters       <- puzzlecore_parse_filter_table(filter_table)
+      filters       <- try_notify(puzzlecore_parse_filter_table(filter_table))
+      if (is.null(filters)) return()
       snv_filters   <- filters$snv_filters
       sv_filters    <- filters$sv_filters
       allele_counts_dt <- try_notify(puzzlecore_allele_counts_table(shared_store$samples, snv_filters$inheritance_filter, snv_filters$custom_allele_counts))
@@ -119,6 +120,8 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
       notify_session_output(shared_store)
       notify(sprintf("snvs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SNV"]])), type = "message")
       notify(sprintf("svs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SV"]])), type = "message")
+      n_cohort_note <- n_cohort_filter_note(snvs_data, snv_filters)
+      if (!is.null(n_cohort_note)) notify(n_cohort_note, type = "warning", duration = NULL)
 
       # add spliceai_filter to value_for_data
       shared_store$value_for_data[["SNV"]] <- list(splice_numeric_threshold = snv_filters$spliceai_filter)

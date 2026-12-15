@@ -259,7 +259,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       cat("Allele counts:\n")
       print(allele_counts)
       filter_table <- capture_filters(input, phenos(), ped, flag_save_samples=TRUE, flag_save_hpo_panelapp=TRUE, flag_save_presaved_filter=FALSE)
-      filters       <- puzzlecore_parse_filter_table(filter_table)
+      filters       <- try_notify(puzzlecore_parse_filter_table(filter_table))
+      if (is.null(filters)) return()
       snv_filters   <- filters$snv_filters
       sv_filters    <- filters$sv_filters
       allele_counts_dt <- data.table(
@@ -290,6 +291,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       sv_status <- sprintf("SV: %s / %s", nrow(shared_store$data_for_data[["SV"]]), nrow(shared_store$original_data[["SV"]]))
       notify(snv_status, type = "message")
       notify(sv_status, type = "message")
+      n_cohort_note <- n_cohort_filter_note(snvs_data, snv_filters)
+      if (!is.null(n_cohort_note)) notify(n_cohort_note, type = "warning", duration = NULL)
 
       # Report typed genes that match no variant; must never block filtering
       tryCatch({

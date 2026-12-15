@@ -247,6 +247,77 @@ test_that("SNV_Use_AF sets the ClinVar override AF limit", {
 })
 
 # =============================================================================
+# SNV_N_Cohort_max: cohort carrier cap on every SNV, overrides included (FEAT-07)
+# =============================================================================
+
+# v*: missense, rare; p*: ClinVar Pathogenic at AF 0.02 (only an override keeps
+# them under an AF limit of 0.01); s*: intronic with a SpliceAI score (only the
+# SpliceAI override keeps them under a missense-only annotation filter)
+feat07_snvs <- function() {
+  data.table(
+    ID = c("v1", "v2", "v3", "v4", "p1", "p2", "s1", "s2"), CHROM = "chr1", POS = 1:8, GENE_SYMBOL = "G",
+    VEP_CONSEQUENCE = c(rep("missense_variant", 6), "intron_variant", "intron_variant"),
+    AF = c(rep(0.001, 4), 0.02, 0.02, NA, NA),
+    N_Cohort = c(1L, 3L, 4L, NA, 10L, 2L, 10L, NA),
+    CLINVAR = c(rep("", 4), "Pathogenic", "Pathogenic", "", ""),
+    Donor_Loss = c(rep(0, 6), 0.9, 0.9), Donor_Gain = 0, Acceptor_Loss = 0, Acceptor_Gain = 0,
+    REVEL = NA_real_, am_pathogenicity = NA_real_, SIFT = "", PolyPhen = ""
+  )
+}
+
+feat07_filter <- function(kv, data = feat07_snvs()) {
+  f <- puzzlecore_parse_filter_table(data.table(V1 = names(kv), V2 = unname(kv)))$snv_filters
+  puzzleapp:::filter_dataset(data, f, pedigree = list(), allele_tab = NULL,
+                             panel_app_genes = NULL, vep_consequences = NULL,
+                             phenotype_data = NULL)$ID
+}
+
+test_that("SNV_N_Cohort_max keeps alleles with at most that many carriers, and alleles not in the cohort", {
+  expect_identical(feat07_filter(c(SNV_N_Cohort_max = "3")), c("v1", "v2", "v4", "p2", "s2"))
+  expect_identical(feat07_filter(c(SNV_N_Cohort_max = "0")), c("v4", "s2"))
+  expect_identical(feat07_filter(c(SNV_N_Cohort_max = "")), feat07_snvs()$ID)
+})
+
+test_that("SNV_N_Cohort_max also applies to variants the ClinVar and SpliceAI overrides keep", {
+  clinvar <- c(SNV_gnomADv4_AF = "0.01", SNV_Pathogenicity = "Pathogenic")
+  expect_identical(feat07_filter(clinvar), c("p1", "p2"))
+  expect_identical(feat07_filter(c(clinvar, SNV_N_Cohort_max = "3")), "p2")
+
+  splice <- c(SNV_Annotation = "missense_variant", SNV_SpliceAI_score = "0.5")
+  expect_identical(feat07_filter(splice), feat07_snvs()$ID)
+  expect_identical(feat07_filter(c(splice, SNV_N_Cohort_max = "3")), c("v1", "v2", "v4", "p2", "s2"))
+  # SNV_Use_AF is about AF only: it does not change the cap
+  expect_identical(feat07_filter(c(splice, SNV_N_Cohort_max = "3", SNV_Use_AF = "TRUE")),
+                   c("v1", "v2", "v4", "p2", "s2"))
+})
+
+test_that("SNV_N_Cohort_max warns when N_Cohort is empty or absent, and then every SNV passes", {
+  empty <- feat07_snvs()[, N_Cohort := NA]   # fread reads an all-NA column as logical
+  expect_warning(kept <- feat07_filter(c(SNV_N_Cohort_max = "3"), empty),
+                 "SNV_N_Cohort_max (3) has no effect: N_Cohort is empty", fixed = TRUE)
+  expect_identical(kept, empty$ID)
+  absent <- feat07_snvs()[, N_Cohort := NULL]
+  expect_warning(kept <- feat07_filter(c(SNV_N_Cohort_max = "3"), absent), "has no effect", fixed = TRUE)
+  expect_identical(kept, absent$ID)
+  # no warning without the key, or when there are counts
+  expect_no_warning(feat07_filter(c(SNV_REVEL = "0"), empty))
+  expect_null(puzzleapp:::n_cohort_filter_note(feat07_snvs(), list(n_cohort_max = 3L)))
+  expect_null(puzzleapp:::n_cohort_filter_note(empty, list(n_cohort_max = NULL)))
+})
+
+test_that("compound het pairs form after the cap: a gene whose partner is over it drops out whole", {
+  d <- data.table(ID = c("a1", "a2", "b1", "b2"), CHROM = "chr1", POS = 1:4, GENE_SYMBOL = c("A", "A", "B", "B"),
+                  VEP_CONSEQUENCE = "missense_variant", AF = NA_real_, N_Cohort = c(1L, 10L, 1L, NA),
+                  alt_allele_count_1 = 1L, GT_1 = c("1|0", "0|1", "1|0", "0|1"))
+  f <- puzzlecore_parse_filter_table(data.table(V1 = "SNV_N_Cohort_max", V2 = "3"))$snv_filters
+  capped <- puzzleapp:::filter_dataset(d, f, pedigree = list(), allele_tab = NULL, panel_app_genes = NULL,
+                                       vep_consequences = NULL, phenotype_data = NULL)
+  ch <- puzzleapp:::apply_compound_het(capped, data.frame(kinship = "proband"),
+                                       list(inheritance_filter = "Compound Heterozygous"))
+  expect_identical(ch$ID, c("b1", "b2"))
+})
+
+# =============================================================================
 # load_session_data() maps consequence labels like the other loaders (BUG-04)
 # =============================================================================
 

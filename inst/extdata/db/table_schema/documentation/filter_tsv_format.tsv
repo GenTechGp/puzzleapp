@@ -22,6 +22,7 @@ SNV_AlphaMissense	No	Minimum AlphaMissense pathogenicity score (am_pathogenicity
 SNV_SIFT	No	SIFT prediction		Deleterious
 SNV_PolyPhen	No	PolyPhen-2 prediction		Possibly damaging
 SNV_Use_AF	No	Use SNV_gnomADv4_AF as the AF limit for the ClinVar and SpliceAI overrides (otherwise 0.05)	FALSE	TRUE
+SNV_N_Cohort_max	No	Maximum number of cohort carriers (N_Cohort, filled from paths.snvs_cohort_counts at preprocessing). Applies to every SNV/Indel, including those the ClinVar and SpliceAI overrides would keep. Variants with no N_Cohort (allele not in the cohort table) pass. Blank = no filter; otherwise a whole number >= 0, and any other value stops filtering with an error. If N_Cohort is empty in the SNV table (no cohort counts), filtering warns that the key has no effect		3
 SV_Consequence	No	GUI shortcut, not a filter: VEP impact levels whose terms are ticked in SV_Annotation. SV_Annotation holds the applied selection.		HIGH;MODIFIER
 SV_Annotation	No	VEP term		incomplete_terminal_codon_variant;start_retained_variant
 SV_SVlog_gnomAD_AF	No	Maximum allowed gnomAD-SV allele frequency for SVs, from SVlog. Deprecated aliases SV_gnomADv4_AF and 'SV_gnomADv4 AF' are still read, with a warning.	1	0.02

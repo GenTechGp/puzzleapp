@@ -105,6 +105,18 @@ quality_filters <- function(filters, data, pedigree) {
   return(paste(conditions, collapse = " & "))
 }
 
+# Why SNV_N_Cohort_max cannot take effect on this SNV table, or NULL. Without
+# cohort counts N_Cohort is empty, every variant passes as "not in the cohort",
+# and the cap would do nothing unnoticed. filter_dataset() warns with it, and
+# the GUI's Apply shows it.
+n_cohort_filter_note <- function(data, filters) {
+  if (is.null(filters$n_cohort_max) || is.null(data) || nrow(data) == 0) return(NULL)
+  if ("N_Cohort" %in% names(data) && !all(is.na(data$N_Cohort))) return(NULL)
+  sprintf(paste0("SNV_N_Cohort_max (%d) has no effect: N_Cohort is empty in the SNV table, ",
+                 "so every SNV passes. Set paths.snvs_cohort_counts and re-run preprocessing to fill it."),
+          filters$n_cohort_max)
+}
+
 # Helper: parse and normalize user-entered gene lists
 parse_gene_list <- function(x) {
   if (is.null(x) || !nzchar(trimws(x))) return(character(0))
@@ -423,6 +435,22 @@ filter_dataset <- function(data, filters, pedigree, allele_tab, panel_app_genes,
     # AlphaMissense threshold (allow NA to pass: only missense variants are scored)
     if (!is.null(filters$alpha_missense_value) && filters$alpha_missense_value > 0) {
       filter_expression <- add_filter_condition(filter_expression, sprintf("(is.na(am_pathogenicity) | am_pathogenicity >= %f)", filters$alpha_missense_value))
+    }
+    # Cohort carrier cap. It applies to every SNV, so it also joins the global
+    # conditions: the ClinVar/SpliceAI overrides cannot keep a variant with more
+    # carriers. A missing N_Cohort (allele not in the cohort) passes.
+    if (!is.null(filters$n_cohort_max)) {
+      note <- n_cohort_filter_note(data, filters)
+      if (!is.null(note)) {
+        log_warn(sprintf("[filtServer][filter_dataset] %s", note))
+        warning(note, call. = FALSE)
+      }
+      if ("N_Cohort" %in% names(data)) {
+        log_info("[filtServer][filter_dataset] Applying cohort carrier cap (N_Cohort)")
+        n_cohort_condition <- sprintf("(is.na(N_Cohort) | N_Cohort <= %d)", filters$n_cohort_max)
+        filter_expression <- add_filter_condition(filter_expression, n_cohort_condition)
+        global_filters_expression <- add_filter_condition(global_filters_expression, n_cohort_condition)
+      }
     }
 
     # ClinVar/SpliceAI overrides keep variants up to this AF: the SNV gnomAD AF

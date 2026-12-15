@@ -108,6 +108,7 @@ capture_filters <- function(input, phenos, samples, flag_save_samples=FALSE, fla
     "Genotype_quality" = input$genotype_quality,
     "Min_read_depth" = input$min_read_depth,
     "Use_AF" = input$use_af,
+    "N_Cohort_max" = input$n_cohort_max,
     "Consequence" = if (!is.null(input$consequence)) paste(input$consequence, collapse = ";") else ""
   )
 
@@ -242,6 +243,9 @@ update_filters_params <- function(search_params, session) {
     ),
     "Use_AF" = list(
       snv = list(func = updateCheckboxInput, id = "use_af", value = TRUE, as_logical = TRUE)
+    ),
+    "N_Cohort_max" = list(
+      snv = list(func = updateNumericInput, id = "n_cohort_max", value = TRUE, as_numeric = TRUE)
     ),
     "SV type" = list(
       sv  = list(func = updateCheckboxGroupInput, id = "sv_features_checkboxes", selected = TRUE, split = TRUE)

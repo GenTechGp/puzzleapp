@@ -341,6 +341,8 @@ Without it, `N_Cohort` is `NA`. The table is tab-separated, plain or gzip/bgzip-
 
 Other columns are ignored. Preprocessing stops if a column is missing, a count is not a whole number, or an allele appears twice. Sample records with no row in the table get `N_Cohort = NA`, and the log reports how many matched.
 
+To keep only alleles with few carriers, set the filter key `SNV_N_Cohort_max` (Filter tab: Frequency, "Max cohort carriers"), e.g. `3`. It applies to every SNV, including those the ClinVar and SpliceAI overrides would keep, and an allele with no `N_Cohort` passes. The count includes this case's own samples if they are part of the cohort. If `N_Cohort` is empty, filtering warns that the key has no effect.
+
 Build the table with bcftools, using the script shipped with puzzleapp. It splits multi-allelic sites and keeps only `GT`, so it streams in constant memory at any cohort size (a 326-sample, 50M-record cohort took 15 minutes on 4 CPUs). If the same allele appears in more than one record, as can happen in a merged cohort VCF where left-alignment moves one record onto another's allele, the script writes it once and counts each sample once across those records. The earlier (until v0.2.5) `snvs_vcf_cohort` method added those records' counts together, so a sample carrying the allele in two records was counted twice.
 
 ```bash

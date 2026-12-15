@@ -822,6 +822,18 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
     if (is.na(out)) return(NULL)
     out
   }
+  # A count limit. Blank means no filter (a blank GUI number box arrives as NA,
+  # and a saved one as ""); otherwise it must be a whole number >= 0. Anything
+  # else stops, so a typo cannot switch the filter off unnoticed.
+  as_count <- function(k) {
+    v <- get_first(k)
+    if (is.null(v) || is.na(v) || !nzchar(v) || toupper(v) == "NA") return(NULL)
+    out <- suppressWarnings(as.numeric(v))
+    if (!is.finite(out) || out < 0 || out != round(out) || out > .Machine$integer.max) {
+      stop(sprintf("Filter key '%s' must be a whole number >= 0 (got '%s').", k, v), call. = FALSE)
+    }
+    as.integer(out)
+  }
 
   as_num_any <- function(keys) {
     mark_read(keys)
@@ -881,6 +893,8 @@ puzzlecore_parse_filter_table <- function(path, vep_consequences = NULL) {
     genotype_quality_value = as_num_any(c("SNV_Genotype quality", "SNV_Genotype_quality")),
     allele_balance_value   = as_num_any(c("SNV_Allele balance", "SNV_Allele_balance")),
     min_read_depth         = as_num("SNV_Min_read_depth"),
+    # Most cohort carriers (N_Cohort) allowed; integer, NULL when blank
+    n_cohort_max           = as_count("SNV_N_Cohort_max"),
 
     # Scalars (strings) guarded by nzchar() downstream
     sift_filter           = as_scalar_str("SNV_SIFT"),

@@ -17,6 +17,7 @@ SNV_Allele_balance	0
 SNV_Min_read_depth	
 SNV_REVEL	0
 SNV_AlphaMissense	0
+SNV_N_Cohort_max	
 SNV_SIFT	
 SNV_PolyPhen	
 SNV_Use_AF	FALSE

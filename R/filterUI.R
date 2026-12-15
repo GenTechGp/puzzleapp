@@ -122,7 +122,11 @@ FreqUI <- function(ns, id_prefix = "snv") {
     h4("Frequency"),
     selectInput(ns(paste0(id_prefix, "af")), "gnomADv4 AF:", choices = filter_freqs, selected = 1, selectize = FALSE),
     if (is_snv) {
-      checkboxInput(ns(paste0(id_prefix, "use_af")), "Use for clinvar and spliceAI override filters", value = FALSE)
+      tagList(
+        checkboxInput(ns(paste0(id_prefix, "use_af")), "Use for clinvar and spliceAI override filters", value = FALSE),
+        # Blank = no cap; applies to every SNV (the tick box above is AF only)
+        numericInput(ns("n_cohort_max"), "Max cohort carriers (N_Cohort):", value = NULL, min = 0, step = 1)
+      )
     }
   )
 }
