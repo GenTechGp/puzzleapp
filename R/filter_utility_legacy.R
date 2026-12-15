@@ -414,31 +414,20 @@ update_filters_params <- function(search_params, session) {
   }
 }
 
-update_custom_alleles <- function(search_params, session) {
-  # --- Handle Custom inheritance allele counts ---
-  if (!is.null(search_params[["Inheritance"]]) && search_params[["Inheritance"]] == "Custom" && !is.null(search_params[["Custom_Allele_Counts"]])) {
-    # Example string:
-    # "LRS00112-00-RF-01:0-1;LRS00112-01-RF-01:0-1;LRS00112-03-RF-01:0;LRS00112-04-RF-01:1"
-    allele_str <- search_params[["Custom_Allele_Counts"]]
-    # Split into per-sample pairs
-    allele_pairs <- unlist(strsplit(allele_str, ";"))
-    # Loop through each and update the corresponding radio input
-    for (pair in allele_pairs) {
-      kv <- unlist(strsplit(pair, ":", fixed = TRUE))
-      if (length(kv) >= 1) {
-        sid <- kv[1]
-        val <- if (length(kv) == 2) kv[2] else ""
-        # log_info(sprintf("[update_filters_params] Updating custom allele count for sample %s to %s", sid, val))
-        input_id <- paste0("allele_", sid)
-        if (!is.null(session$input[[input_id]])) {
-          updateRadioButtons(session, inputId = input_id, selected = val)
-        } else {
-          log_error(sprintf("[update_filters_params] Skipped %s - not yet rendered or sample IDs are different\n", input_id))
-        }
-      }
-    }
-    log_info(sprintf("[update_filters_params] Updated custom allele counts for %d samples", length(allele_pairs)))
-  }
+# Custom allele counts of a filter or session: its Custom_Allele_Counts
+# ("sample_id:count;...", e.g. "S1:0-1;S2:0;S3:") as a named list sample_id ->
+# count, "" for none. NULL unless its Inheritance is Custom. Split at the first
+# ":" as puzzlecore_allele_counts_table() does.
+filter_custom_allele_counts <- function(params) {
+  if (!identical(params[["Inheritance"]], "Custom")) return(NULL)
+  value <- params[["Custom_Allele_Counts"]]
+  if (length(value) == 0 || is.na(value[1]) || !nzchar(value[1])) return(list())
+  pairs <- trimws(strsplit(value[1], ";", fixed = TRUE)[[1]])
+  pairs <- pairs[nzchar(pairs)]
+  colon <- regexpr(":", pairs, fixed = TRUE)
+  ids <- trimws(ifelse(colon > 0, substr(pairs, 1, colon - 1), pairs))
+  counts <- trimws(ifelse(colon > 0, substr(pairs, colon + 1, nchar(pairs)), ""))
+  stats::setNames(as.list(counts), ids)
 }
 
 # A saved session is exactly these files, always written together.

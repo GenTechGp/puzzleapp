@@ -8,7 +8,8 @@ library(testthat)
 #   that report must not apply the plain preset over the session's values;
 # - the impact level dropdown: a restored level must not re-tick the consequence
 #   checkboxes from its terms, which drops terms ticked outside it.
-# Any change by the user still acts as before.
+# Any change by the user still acts as before. Custom allele counts are drawn
+# with the restored values selected, so they need no report and no wait.
 # =============================================================================
 
 skip_if_not_installed("shiny")
@@ -22,6 +23,7 @@ preset_load_store <- function(work_dir, vep) {
   shiny::reactiveValues(
     work_dir = work_dir,
     pedigree = data.table::data.table(sample_id = "P1", kinship = "proband"),
+    samples = lapply(c("P1", "M1", "F1"), function(id) list(sample_id = id)),
     original_data = list(SNV = data.table::data.table(ID = 1L), SV = data.table::data.table(ID = 1L)),
     vep_consequences = vep,
     last_applied = NULL, loaded_session = NULL, unplaced_flags = NULL
@@ -36,18 +38,30 @@ preset_load_rx <- function() {
 bundled_presets <- function(vep) puzzleapp:::read_search_files(NULL, flag_all = TRUE, vep_consequences = vep)
 
 # Runs `steps(session, h)` against the filter module. update_filters_params()
-# records what it was asked to restore, named "session" (the session's values over
+# records what it was asked to restore, named "session" (a session's values over
 # Reset_all) or by preset (its values over Reset_SNV_SV); updateCheckboxGroupInput()
-# records the checkboxes the module ticks itself. h$load() loads the session;
-# h$applied() and h$ticked() return what was recorded since their last call.
-with_preset_module <- function(session_filters, steps) {
+# records the checkboxes the module ticks itself; radioButtons() records the Custom
+# allele counts the table is drawn with. h$load(name) loads session_filters, or
+# other_sessions[[name]]; h$applied(), h$ticked() and h$drawn() return what was
+# recorded since their last call (h$drawn(): the last count drawn per sample).
+# saved_presets: pre-saved filters (lists of key = value) in the working dir.
+with_preset_module <- function(session_filters, steps, other_sessions = list(), saved_presets = list()) {
   work_dir <- withr::local_tempdir()
+  preset_dir <- file.path(work_dir, ".puzzleapp", "saved_filters")
+  dir.create(preset_dir, recursive = TRUE)
+  for (name in names(saved_presets)) {
+    p <- saved_presets[[name]]
+    writeLines(paste(names(p), unlist(p), sep = "\t"), file.path(preset_dir, paste0(name, ".tsv")))
+  }
   vep <- preset_load_vep()
   presets <- bundled_presets(vep)
   applied <- character()
   ticked <- list()
+  drawn <- character()
   label <- function(params) {
-    if (identical(params, modifyList(presets$Reset_all, session_filters))) return("session")
+    for (f in c(list(session_filters), other_sessions)) {
+      if (identical(params, modifyList(presets$Reset_all, f))) return("session")
+    }
     hit <- names(presets)[vapply(presets, function(p) identical(params, modifyList(presets$Reset_SNV_SV, p)), TRUE)]
     if (length(hit) > 0) hit[1] else "other"
   }
@@ -56,7 +70,13 @@ with_preset_module <- function(session_filters, steps) {
     updateCheckboxGroupInput = function(session, inputId, label = NULL, choices = NULL, selected = NULL, ...) {
       ticked[[length(ticked) + 1]] <<- list(id = inputId, selected = as.character(selected))
     },
-    load_session_data = function(...) list(filters = session_filters, flags = list(SNV = NULL, SV = NULL)),
+    radioButtons = function(inputId, label, choices = NULL, selected = NULL, ...) {
+      drawn[[sub("^.*allele_", "", inputId)]] <<- as.character(selected)
+      shiny::radioButtons(inputId, label, choices = choices, selected = selected, ...)
+    },
+    load_session_data = function(input, session_name, ...) {
+      list(filters = other_sessions[[session_name]] %||% session_filters, flags = list(SNV = NULL, SV = NULL))
+    },
     notify_session_provenance = function(...) invisible(),
     notify_session_flags = function(...) invisible(),
     .package = "puzzleapp"
@@ -66,13 +86,15 @@ with_preset_module <- function(session_filters, steps) {
     shiny::testServer(puzzleapp::selectFiltersServer,
                       args = list(shared_store = preset_load_store(work_dir, vep), shared_rx = preset_load_rx()), {
       h <- list(
-        load = function() {
-          session$setInputs(available_sessions = "s1")
+        load = function(name = "s1") {
+          session$setInputs(available_sessions = name)
           session$setInputs(btn_load_session = (input$btn_load_session %||% 0) + 1)
         },
         applied = function() { out <- applied; applied <<- character(); out },
-        ticked = function() { out <- ticked; ticked <<- list(); out }
+        ticked = function() { out <- ticked; ticked <<- list(); out },
+        drawn = function() { output$allele_ui; out <- drawn; drawn <<- character(); out }
       )
+      session$flushReact()  # the startup run, as when the app opens
       steps(session, h)
     }),
     warning = function(w) {
@@ -268,5 +290,75 @@ test_that("clearing the impact level forgets its unticks, as switching to anothe
     session$setInputs(conseq_checkboxes = NULL)  # the browser reports the cleared boxes
     session$setInputs(consequence = "HIGH")
     expect_setequal(h$ticked()[[1]]$selected, high)
+  })
+})
+
+# ---- Custom allele counts ------------------------------------------------------
+
+test_that("filter_custom_allele_counts reads Custom_Allele_Counts of a Custom filter only", {
+  f <- puzzleapp:::filter_custom_allele_counts
+  expect_identical(f(list(Inheritance = "Custom", Custom_Allele_Counts = "P1:0-1;M1:0; F1 : ")),
+                   list(P1 = "0-1", M1 = "0", F1 = ""))
+  expect_identical(f(list(Inheritance = "Custom", Custom_Allele_Counts = "P1;;M1:1")), list(P1 = "", M1 = "1"))
+  expect_identical(f(list(Inheritance = "Custom", Custom_Allele_Counts = "")), list())
+  expect_identical(f(list(Inheritance = "Custom")), list())
+  expect_null(f(list(Inheritance = "Dominant/De Novo", Custom_Allele_Counts = "P1:1")))
+  expect_null(f(list()))
+})
+
+custom_session <- list(Inheritance = "Custom", Custom_Allele_Counts = "P1:0-1;M1:0;F1:")
+trio_drawn <- c(P1 = "0-1", M1 = "0", F1 = "")
+
+test_that("a Custom session's allele counts are drawn selected once its inheritance shows", {
+  with_preset_module(custom_session, function(session, h) {
+    session$setInputs(inher = "Dominant/De Novo")
+    h$drawn()
+    h$load()
+    expect_identical(h$drawn(), character())  # the browser still shows Dominant
+    session$setInputs(inher = "Custom")       # ... until it reports the restored inheritance
+    expect_identical(h$drawn(), trio_drawn)
+  })
+})
+
+test_that("loading a Custom session again redraws its counts over picks made by hand", {
+  with_preset_module(custom_session, function(session, h) {
+    h$load()
+    session$setInputs(inher = "Custom")
+    h$drawn()
+    session$setInputs(allele_P1 = "2")  # picked by hand
+    h$load()                            # the same counts again; Custom already shown
+    expect_identical(h$drawn(), trio_drawn)
+  })
+})
+
+test_that("another Custom session's counts replace the table shown", {
+  other <- list(s2 = list(Inheritance = "Custom", Custom_Allele_Counts = "P1:1;M1:0-1;F1:2"))
+  with_preset_module(custom_session, other_sessions = other, function(session, h) {
+    h$load()
+    session$setInputs(inher = "Custom")
+    h$drawn()
+    h$load("s2")
+    expect_identical(h$drawn(), c(P1 = "1", M1 = "0-1", F1 = "2"))
+  })
+})
+
+test_that("Reset all clears the counts: Custom picked by hand afterwards starts at None", {
+  with_preset_module(custom_session, function(session, h) {
+    h$load()
+    session$setInputs(inher = "Custom")
+    h$drawn()
+    session$setInputs(btn_reset = 1)
+    session$setInputs(inher = "")
+    session$setInputs(inher = "Custom")
+    expect_identical(h$drawn(), c(P1 = "", M1 = "", F1 = ""))
+  })
+})
+
+test_that("a Custom pre-saved filter's allele counts are drawn selected", {
+  custom_preset <- list(Custom_trio = list(Inheritance = "Custom", Custom_Allele_Counts = "P1:1;M1:0;F1:0"))
+  with_preset_module(session_with_preset, saved_presets = custom_preset, function(session, h) {
+    session$setInputs(pre_saved_filters = "Custom_trio")
+    session$setInputs(inher = "Custom")
+    expect_identical(h$drawn(), c(P1 = "1", M1 = "0", F1 = "0"))
   })
 })

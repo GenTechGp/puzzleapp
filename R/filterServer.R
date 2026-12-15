@@ -22,7 +22,11 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     red_genes <- reactiveVal()
     amber_genes <- reactiveVal()
     unclassified_genes <- reactiveVal()
-    allele_table_ready <- reactiveVal(FALSE)
+    # Custom allele counts (sample_id -> count) of the last session or pre-saved
+    # filter restored. The Custom table is drawn with them already selected, so
+    # nothing waits for the browser to show the table. `restored` redraws it on
+    # every restore, also of the same counts, replacing picks made by hand since.
+    custom_alleles <- reactiveValues(counts = NULL, restored = 0L)
 
     # Values the server put in an input itself (session load, pre-saved filter),
     # waiting for the browser to report them back. That report arrives at no fixed
@@ -169,17 +173,6 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         note_update("pre_saved_filters", target)
         updateSelectizeInput(session, "pre_saved_filters", selected = target)
 
-        # Wait 500 ms (enough time for UI to render) if loaded$filters$Inheritance is "Custom" then update custom alleles
-        if (loaded$filters$Inheritance == "Custom") {
-          log_info("[filtServer] Loaded session has Custom inheritance, will update custom alleles after delay")
-          shinyjs::delay(500, {
-            if (allele_table_ready()){
-              update_custom_alleles(loaded$filters, session)
-            } else {
-              log_error("Allele table not ready after 500ms, cannot update custom alleles")
-            }
-          })
-        }
         # "loaded" is in the box notify_session_provenance() showed; it gets this Apply's result
         isolate({
           shinyjs::delay(500, shinyjs::click("btn_apply_filters"))
@@ -199,7 +192,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
     })
 
-    alleleCustomTable <- function(ns, pedigree) {
+    # counts: sample_id -> count to select (missing: None)
+    alleleCustomTable <- function(ns, pedigree, counts = NULL) {
       tagList(
         tags$table(
           tags$thead(tags$tr(tags$th(style = "padding: 0.5em 1em; min-width: 120px;", "Sample ID"),tags$th(style = "padding: 0.5em 1em; min-width: 120px;", "Allele Count"))),
@@ -209,7 +203,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
               radio_id <- ns(paste0("allele_", sid))
               tags$tr(
                 tags$td(style = "vertical-align: baseline; padding-right: 1em;", sid),
-                tags$td(radioButtons(inputId = radio_id,label = NULL,choices = c("None" = "", "0", "0-1", "1", "1-2", "2"),inline = TRUE,selected = "")))}))))
+                tags$td(radioButtons(inputId = radio_id,label = NULL,choices = c("None" = "", "0", "0-1", "1", "1-2", "2"),inline = TRUE,selected = counts[[sid]] %||% "")))}))))
     }
 
     output$allele_ui <- renderUI({
@@ -219,11 +213,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       ped <- shared_store$samples
       if (input$inher == "") return(NULL)
       if (input$inher == "Custom") {
-        # Render input radio buttons for custom allele counts
-        ui <- alleleCustomTable(ns, ped)
-        allele_table_ready(TRUE)
-        log_info("[filtServer] Custom inheritance selected, setting allele_table_ready to TRUE")
-        return(ui)
+        custom_alleles$restored  # redraw on every restore
+        return(alleleCustomTable(ns, ped, custom_alleles$counts))
       } else {
         # Compute allele counts (named list) and convert to data.frame for display
         counts <- tryCatch(puzzlecore_compute_allele_table(ped, input$inher), error = function(e) e)
@@ -237,15 +228,10 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
           Allele_Count = unlist(counts, use.names = FALSE),
           stringsAsFactors = FALSE
         )
-        allele_table_ready(TRUE)
         return(DT::datatable(tbl, rownames = FALSE, options = list(dom = 't', paging = FALSE)))
       }
     })
 
-    observeEvent(input$inher, {
-      allele_table_ready(FALSE)
-      log_info("[filtServer] Inheritance mode changed, resetting allele_table_ready to FALSE")
-    })
     outputOptions(output, "allele_ui", suspendWhenHidden = FALSE)
 
     observeEvent(input$btn_apply_filters, {
@@ -398,7 +384,23 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
           ids$unchecked(setdiff(impact_terms(split_values(levels)), split_values(ticks)))
         }
       }
+      restore_custom_alleles(params)
       update_filters_params(params, session)
+    }
+
+    # The Custom allele counts of a restored filter (none unless it is Custom)
+    restore_custom_alleles <- function(params) {
+      counts <- filter_custom_allele_counts(params)
+      if (!is.null(counts)) {
+        samples <- vapply(isolate(shared_store$samples), function(x) as.character(x$sample_id), "")
+        unknown <- setdiff(names(counts), samples)
+        if (length(unknown) > 0) {
+          log_warn(sprintf("[filtServer] Custom allele counts for samples not in this case, not shown: %s",
+                           paste(unknown, collapse = ", ")))
+        }
+      }
+      custom_alleles$counts <- counts
+      custom_alleles$restored <- isolate(custom_alleles$restored) + 1L
     }
 
     # A tick or untick by the user. No box ticked is reported as NULL, which must
@@ -668,22 +670,6 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       if (length(filter_params[["HPO_Terms"]]) > 0) {
         phenos(c(filter_params[["HPO_Terms"]]))
       }
-
-      # This code part is not tested properly yet
-      if (!is.null(filter_params$Inheritance)) {
-        # Wait 500 ms (enough time for UI to render) if loaded$filters$Inheritance is "Custom" then update custom alleles
-        if (filter_params$Inheritance == "Custom") {
-          log_info("[filtServer] Loaded session has Custom inheritance, will update custom alleles after delay")
-          shinyjs::delay(500, {
-            if (allele_table_ready()){
-              update_custom_alleles(filter_params, session)
-            } else {
-              log_error("Allele table not ready after 500ms, cannot update custom alleles")
-            }
-          })
-        }
-      }
-
     }, ignoreInit = TRUE)
 
     observeEvent(input$btn_reset, {
