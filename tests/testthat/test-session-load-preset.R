@@ -217,3 +217,56 @@ test_that("a restored impact level the input already shows leaves no note behind
     expect_identical(t[[1]]$selected, character(0))
   })
 })
+
+# ---- Terms unticked by hand ---------------------------------------------------
+# The module remembers the terms of the selected impact levels the user unticked,
+# so adding a level keeps them unticked. Reset all forgets them, and unticking the
+# last box counts like any other untick.
+
+test_that("Reset all forgets the terms unticked by hand, whatever order the browser reports in", {
+  with_preset_module(session_with_ticks, function(session, h) {
+    session$setInputs(consequence = "HIGH")
+    session$setInputs(conseq_checkboxes = high)
+    session$setInputs(conseq_checkboxes = setdiff(high, "stop_lost"))
+    h$ticked()
+
+    session$setInputs(btn_reset = 1)
+    # the cleared boxes reported before the cleared level: not read against HIGH
+    session$setInputs(conseq_checkboxes = NULL)
+    session$setInputs(consequence = NULL)
+    expect_identical(h$ticked(), list())
+
+    session$setInputs(consequence = "HIGH")
+    t <- h$ticked()
+    expect_length(t, 1)
+    expect_setequal(t[[1]]$selected, high)
+  })
+})
+
+test_that("unticking the last box is remembered", {
+  with_preset_module(session_with_ticks, function(session, h) {
+    session$setInputs(consequence = "HIGH")
+    for (n in rev(seq_along(high))) session$setInputs(conseq_checkboxes = high[seq_len(n)])
+    session$setInputs(conseq_checkboxes = NULL)
+    h$ticked()
+
+    session$setInputs(consequence = c("HIGH", "MODERATE"))
+    t <- h$ticked()
+    expect_length(t, 1)
+    expect_setequal(t[[1]]$selected, moderate)
+  })
+})
+
+test_that("clearing the impact level forgets its unticks, as switching to another level does", {
+  with_preset_module(session_with_ticks, function(session, h) {
+    session$setInputs(consequence = "HIGH")
+    session$setInputs(conseq_checkboxes = setdiff(high, "stop_lost"))
+    h$ticked()
+
+    session$setInputs(consequence = character(0))
+    expect_identical(h$ticked()[[1]]$selected, character(0))
+    session$setInputs(conseq_checkboxes = NULL)  # the browser reports the cleared boxes
+    session$setInputs(consequence = "HIGH")
+    expect_setequal(h$ticked()[[1]]$selected, high)
+  })
+})

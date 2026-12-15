@@ -401,17 +401,19 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       update_filters_params(params, session)
     }
 
+    # A tick or untick by the user. No box ticked is reported as NULL, which must
+    # count too: otherwise the last box unticked is not remembered.
     observeEvent(input$conseq_checkboxes, {
       if (own_update("conseq_checkboxes", input$conseq_checkboxes)) return()
       current <- input$conseq_checkboxes %||% character(0)
       user_unchecked_conseq(setdiff(impact_terms(input$consequence), current))
-    })
+    }, ignoreNULL = FALSE)
 
     observeEvent(input$sv_conseq_checkboxes, {
       if (own_update("sv_conseq_checkboxes", input$sv_conseq_checkboxes)) return()
       current <- input$sv_conseq_checkboxes %||% character(0)
       user_unchecked_sv(setdiff(impact_terms(input$sv_consequence), current))
-    })
+    }, ignoreNULL = FALSE)
 
     updateAnnotationSelection <- function(selected_option, checkbox_id, session, user_unchecked) {
       cat(sprintf("Annotation selection changed: %s\n", selected_option))
@@ -686,8 +688,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
 
     observeEvent(input$btn_reset, {
       clear_input_fields(session)
-      reset_params <- filters_state$all[['Reset_all']]
-      update_filters_params(reset_params, session)
+      # also forgets the consequence terms unticked by hand
+      restore_filter_inputs(filters_state$all[["Reset_all"]])
       phenos(character(0))
     })
 
