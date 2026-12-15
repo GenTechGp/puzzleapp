@@ -23,11 +23,25 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     amber_genes <- reactiveVal()
     unclassified_genes <- reactiveVal()
     allele_table_ready <- reactiveVal(FALSE)
-    # The preset a session load put in the dropdown. The dropdown's change event for it
-    # arrives later, at no fixed time; the preset handler skips that one event, so the
-    # preset is not applied over the session's own values.
-    preset_set_by_load <- reactiveVal(NULL)
-    updating_filters_programmatically <- reactiveVal(FALSE)
+
+    # Values the server put in an input itself (session load, pre-saved filter),
+    # waiting for the browser to report them back. That report arrives at no fixed
+    # time, so an observer asks own_update() whether a change is the server's own
+    # update or the user's, instead of relying on a timer. Any report of the input
+    # clears its note, so a note whose report never came cannot hide a later change.
+    pending_updates <- list()
+    as_values <- function(x) as.character(x %||% character(0))
+    note_update <- function(id, value) {
+      value <- as_values(value)
+      # no report comes for a value the input already has
+      pending_updates[[id]] <<- if (setequal(value, as_values(isolate(input[[id]])))) NULL else value
+    }
+    own_update <- function(id, value) {
+      noted <- pending_updates[[id]]
+      if (is.null(noted)) return(FALSE)
+      pending_updates[[id]] <<- NULL
+      setequal(as_values(value), noted)
+    }
 
     # Sessions
     sessions_dir <- reactive({
@@ -140,24 +154,19 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
       loaded <- load_session_data(input, input$available_sessions, sessions_dir(), snvs_data, svs_data, vep_consequences = shared_store$vep_consequences)
       if (!is.null(loaded)) {
-        reset_params <- filters_state$all[['Reset_all']]
-        update_filters_params(reset_params, session)
-        updating_filters_programmatically(TRUE)
-        update_filters_params(loaded$filters, session)
+        restore_filter_inputs(with_reset("Reset_all", loaded$filters))
         notify_unknown_panel_lists(loaded$filters, sprintf("Session '%s'", input$available_sessions))
         notify_session_provenance(input$available_sessions, file.path(sessions_dir(), input$available_sessions), shared_store)
         notify_session_flags(input$available_sessions, file.path(sessions_dir(), input$available_sessions), loaded$flags, shared_store)
         shared_store$unplaced_flags <- lapply(loaded$flags, unplaced_flags)
         shared_store$loaded_session <- input$available_sessions
-        shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
         phenos(c(loaded$filters[["HPO_Terms"]]))
 
         # Show the session's pre-saved filter name (or none) without applying it:
         # the restored values above already include it. Choosing "" applies nothing.
         choice <- loaded$filters[["PreSaved_Filter"]]
         target <- if (isTRUE(choice %in% names(filters_state$all))) choice else ""
-        current <- input$pre_saved_filters
-        preset_set_by_load(if (nzchar(target) && !identical(current, target)) target else NULL)
+        note_update("pre_saved_filters", target)
         updateSelectizeInput(session, "pre_saved_filters", selected = target)
 
         # Wait 500 ms (enough time for UI to render) if loaded$filters$Inheritance is "Custom" then update custom alleles
@@ -352,42 +361,67 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       "MODIFIER" = c("3_prime_UTR_variant", "5_prime_UTR_variant", "intergenic_variant", "intron_variant", "coding_sequence_variant", "mature_miRNA_variant", "non_coding_transcript_exon_variant", "NMD_transcript_variant", "non_coding_transcript_variant", "coding_transcript_variant", "upstream_gene_variant", "downstream_gene_variant", "TFBS_ablation", "TFBS_amplification", "TF_binding_site_variant", "regulatory_region_ablation", "sequence_variant", "regulatory_region_amplification", "regulatory_region_variant")
     )
 
+    # Consequence terms of the selected impact levels (NULL or empty: none)
+    impact_terms <- function(levels) {
+      as.character(unique(unlist(annotation_map[intersect(levels, names(annotation_map))])))
+    }
+
+    # Terms of the selected impact levels the user unticked by hand
     user_unchecked_conseq <- reactiveVal(character(0))
     user_unchecked_sv <- reactiveVal(character(0))
 
-    observeEvent(input$conseq_checkboxes, {
-      valid <- intersect(input$consequence, names(annotation_map))
-      expected <- unique(unlist(annotation_map[valid]))
-      current <- input$conseq_checkboxes %||% character(0)
+    # Impact levels (dropdown) and consequence ticks (checkboxes) of each type
+    consequence_inputs <- list(
+      SNV = list(levels = "consequence", ticks = "conseq_checkboxes", unchecked = user_unchecked_conseq),
+      SV  = list(levels = "sv_consequence", ticks = "sv_conseq_checkboxes", unchecked = user_unchecked_sv)
+    )
 
-      user_unchecked_conseq(setdiff(expected, current))
+    # A filter's values over a Reset filter's, so each input is updated once
+    with_reset <- function(reset_name, params) {
+      modifyList(filters_state$all[[reset_name]] %||% list(), params %||% list())
+    }
+
+    # Puts the values of a session or pre-saved filter in the inputs. Its impact
+    # levels and ticks are set together, so their reports back from the browser must
+    # not reach the observers below: a new impact level would re-tick the checkboxes
+    # from its terms, dropping terms ticked outside it. The terms unticked by hand
+    # are worked out here from the values, not from whichever report comes first.
+    restore_filter_inputs <- function(params) {
+      split_values <- function(v) if (length(v) == 0 || is.na(v[1])) character(0) else unlist(strsplit(as.character(v), ";"))
+      for (type in names(consequence_inputs)) {
+        ids <- consequence_inputs[[type]]
+        levels <- params[[paste0(type, "_Consequence")]]
+        ticks <- params[[paste0(type, "_Annotation")]]
+        if (!is.null(levels)) note_update(ids$levels, split_values(levels))
+        if (!is.null(ticks)) note_update(ids$ticks, split_values(ticks))
+        if (!is.null(levels) && !is.null(ticks)) {
+          ids$unchecked(setdiff(impact_terms(split_values(levels)), split_values(ticks)))
+        }
+      }
+      update_filters_params(params, session)
+    }
+
+    observeEvent(input$conseq_checkboxes, {
+      if (own_update("conseq_checkboxes", input$conseq_checkboxes)) return()
+      current <- input$conseq_checkboxes %||% character(0)
+      user_unchecked_conseq(setdiff(impact_terms(input$consequence), current))
     })
 
     observeEvent(input$sv_conseq_checkboxes, {
-      valid <- intersect(input$sv_consequence, names(annotation_map))
-      expected <- unique(unlist(annotation_map[valid]))
+      if (own_update("sv_conseq_checkboxes", input$sv_conseq_checkboxes)) return()
       current <- input$sv_conseq_checkboxes %||% character(0)
-
-      user_unchecked_sv(setdiff(expected, current))
+      user_unchecked_sv(setdiff(impact_terms(input$sv_consequence), current))
     })
 
     updateAnnotationSelection <- function(selected_option, checkbox_id, session, user_unchecked) {
       cat(sprintf("Annotation selection changed: %s\n", selected_option))
-      # treat NULL or empty selection as "None"
-      if (is.null(selected_option) || length(selected_option) == 0) {
-        selected_annotations <- character(0)
-      } else {
-        valid <- intersect(selected_option, names(annotation_map))
-        selected_annotations <- unique(unlist(annotation_map[valid]))
-      }
-
-      selected_annotations <- setdiff(selected_annotations, user_unchecked())
+      selected_annotations <- setdiff(impact_terms(selected_option), user_unchecked())
       cat(sprintf("Mapped annotation selection: %s -> %s\n", selected_option, paste(selected_annotations, collapse = ", ")))
       updateCheckboxGroupInput(session, checkbox_id, selected = selected_annotations)
     }
 
     observeEvent(input$consequence, {
-      if (updating_filters_programmatically()) return()
+      if (own_update("consequence", input$consequence)) return()
       selected <- input$consequence %||% character(0)
       tryCatch({
         updateAnnotationSelection(selected, "conseq_checkboxes", session, user_unchecked_conseq)
@@ -397,7 +431,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     }, ignoreNULL = FALSE)
 
     observeEvent(input$sv_consequence, {
-      if (updating_filters_programmatically()) return()
+      if (own_update("sv_consequence", input$sv_consequence)) return()
       selected <- input$sv_consequence %||% character(0)
       tryCatch({
         updateAnnotationSelection(selected, "sv_conseq_checkboxes", session, user_unchecked_sv)
@@ -619,22 +653,16 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
 
     observeEvent(input$pre_saved_filters, {
       selected_filter <- input$pre_saved_filters
-      # Any change clears the note, so a note whose change never came cannot skip a later pick.
-      set_by_load <- preset_set_by_load()
-      preset_set_by_load(NULL)
+      set_by_load <- own_update("pre_saved_filters", selected_filter)  # clears the note either way
       if (!isTRUE(nzchar(selected_filter))) return()  # cleared: nothing to apply
-      if (identical(selected_filter, set_by_load)) {
+      if (set_by_load) {
         log_info(sprintf("[filtServer] Pre-saved filter '%s' shown for the loaded session, not applied", selected_filter))
         return()
       }
       log_info(sprintf("[filtServer] Applying pre-saved filter '%s'", selected_filter))
-      reset_params <- filters_state$all[['Reset_SNV_SV']]
       filter_params <- filters_state$all[[selected_filter]]
-      update_filters_params(reset_params, session)
-      updating_filters_programmatically(TRUE)
-      update_filters_params(filter_params, session)
+      restore_filter_inputs(with_reset("Reset_SNV_SV", filter_params))
       notify_unknown_panel_lists(filter_params, sprintf("Filter '%s'", selected_filter))
-      shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
       if (length(filter_params[["HPO_Terms"]]) > 0) {
         phenos(c(filter_params[["HPO_Terms"]]))
       }
