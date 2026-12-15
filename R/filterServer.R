@@ -23,7 +23,10 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     amber_genes <- reactiveVal()
     unclassified_genes <- reactiveVal()
     allele_table_ready <- reactiveVal(FALSE)
-    updating_filters_list <- reactiveVal(FALSE)
+    # The preset a session load put in the dropdown. The dropdown's change event for it
+    # arrives later, at no fixed time; the preset handler skips that one event, so the
+    # preset is not applied over the session's own values.
+    preset_set_by_load <- reactiveVal(NULL)
     updating_filters_programmatically <- reactiveVal(FALSE)
 
     # Sessions
@@ -149,17 +152,13 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         shinyjs::delay(100, updating_filters_programmatically(FALSE))  # reset after updates
         phenos(c(loaded$filters[["HPO_Terms"]]))
 
-        # pre-saved filter
-        updating_filters_list(TRUE)  # start "isolated" mode
+        # Show the session's pre-saved filter name (or none) without applying it:
+        # the restored values above already include it. Choosing "" applies nothing.
         choice <- loaded$filters[["PreSaved_Filter"]]
-        choices <- c("", names(filters_state$all))
-        # check if choice is in choices (choice can be empty)
-        if (!is.null(choice) && choice != "" && choice %in% choices) {
-          updateSelectizeInput(session, "pre_saved_filters", selected = choice)
-        } else {
-          updateSelectizeInput(session, "pre_saved_filters", selected = "")
-        }
-        shinyjs::delay(100, updating_filters_list(FALSE))  # release after updates
+        target <- if (isTRUE(choice %in% names(filters_state$all))) choice else ""
+        current <- input$pre_saved_filters
+        preset_set_by_load(if (nzchar(target) && !identical(current, target)) target else NULL)
+        updateSelectizeInput(session, "pre_saved_filters", selected = target)
 
         # Wait 500 ms (enough time for UI to render) if loaded$filters$Inheritance is "Custom" then update custom alleles
         if (loaded$filters$Inheritance == "Custom") {
@@ -619,9 +618,17 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     })
 
     observeEvent(input$pre_saved_filters, {
-      if (updating_filters_list()) return()  # skip during isolated update
-      reset_params <- filters_state$all[['Reset_SNV_SV']]
       selected_filter <- input$pre_saved_filters
+      # Any change clears the note, so a note whose change never came cannot skip a later pick.
+      set_by_load <- preset_set_by_load()
+      preset_set_by_load(NULL)
+      if (!isTRUE(nzchar(selected_filter))) return()  # cleared: nothing to apply
+      if (identical(selected_filter, set_by_load)) {
+        log_info(sprintf("[filtServer] Pre-saved filter '%s' shown for the loaded session, not applied", selected_filter))
+        return()
+      }
+      log_info(sprintf("[filtServer] Applying pre-saved filter '%s'", selected_filter))
+      reset_params <- filters_state$all[['Reset_SNV_SV']]
       filter_params <- filters_state$all[[selected_filter]]
       update_filters_params(reset_params, session)
       updating_filters_programmatically(TRUE)
