@@ -58,8 +58,8 @@ unapplied_state <- function(current_hash, last) {
   }
   if (identical(current_hash, last$filter$resolved_hash)) return(NULL)
   if (identical(last$source, "raw_filter_tab")) {
-    return(state("Not applied: the table on screen comes from the Raw Filter tab; apply from the Filter tab.",
-                 "Session not saved: the table on screen comes from the Raw Filter tab. Apply from the Filter tab, then save."))
+    return(state("Not applied: the variant tables were filtered on the Raw Filter tab, not with these settings.",
+                 "Session not saved: the variant tables were filtered on the Raw Filter tab, and a session saves this tab's settings. Click Apply filters, then save."))
   }
   if (identical(last$source, "session_load")) {
     why <- "the filter settings on screen differ from the loaded session's filter, which was applied"

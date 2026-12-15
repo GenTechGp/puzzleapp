@@ -15,33 +15,6 @@ library(testthat)
 
 skip_if_not_installed("shiny")
 
-preset_load_vep <- function() {
-  data.table::fread(system.file("extdata", "db", "vep_consequences", "October_2025",
-                                "vep_annotations.tsv", package = "puzzleapp"))
-}
-
-preset_load_store <- function(work_dir, vep) {
-  shiny::reactiveValues(
-    work_dir = work_dir,
-    pedigree = data.table::data.table(sample_id = "P1", kinship = "proband"),
-    samples = list(
-      list(sample_id = "P1", kinship = "proband", status = "affected", sex = "male", code = "P"),
-      list(sample_id = "M1", kinship = "mother", status = "unaffected", sex = "female", code = "M"),
-      list(sample_id = "F1", kinship = "father", status = "unaffected", sex = "male", code = "F")
-    ),
-    original_data = list(SNV = data.table::data.table(ID = 1L), SV = data.table::data.table(ID = 1L)),
-    vep_consequences = vep,
-    panel_app_genes = data.table::data.table(Level4 = "Epilepsy", Entity_Name = "SCN1A", Sources = "Green"),
-    phenotype_data = data.table::data.table(HPO_ID = "HP:0001250"),
-    last_applied = NULL, loaded_session = NULL, unplaced_flags = NULL
-  )
-}
-
-preset_load_rx <- function() {
-  list(data_version = shiny::reactiveVal(1L), panelapp_version = shiny::reactiveVal(0L),
-       applied_version = shiny::reactiveVal(0L))
-}
-
 bundled_presets <- function(vep) puzzleapp:::read_search_files(NULL, flag_all = TRUE, vep_consequences = vep)
 
 # Runs `steps(session, h)` against the filter module. update_filters_params()
@@ -54,13 +27,9 @@ bundled_presets <- function(vep) puzzleapp:::read_search_files(NULL, flag_all = 
 # written as the session's filters.tsv; h$applied(), h$ticked(), h$drawn() and
 # h$filtered() return what was recorded since their last call (h$drawn(): the
 # last count drawn per sample); h$provenance() what the last load passed to
-# notify_session_provenance(); h$store is the shared store, h$session_dir(name)
-# a session's directory. saved_presets: pre-saved filters in the working dir.
-write_filter_file <- function(params, path) {
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  writeLines(paste(names(params), unlist(params), sep = "\t"), path)
-}
-
+# notify_session_provenance(); h$status() the status line next to Apply;
+# h$store is the shared store, h$session_dir(name) a session's directory.
+# saved_presets: pre-saved filters in the working dir.
 with_preset_module <- function(session_filters, steps, other_sessions = list(), saved_presets = list()) {
   work_dir <- withr::local_tempdir()
   for (name in names(saved_presets)) {
@@ -122,6 +91,7 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
         drawn = function() { output$allele_ui; out <- drawn; drawn <<- character(); out },
         filtered = function() { out <- filtered; filtered <<- list(); out },
         provenance = function() provenance,
+        status = function() output$num_variants_after_filtering,
         store = store,
         session_dir = session_dir
       )
@@ -473,5 +443,6 @@ test_that("Apply after a load filters with the inputs on screen", {
     expect_length(f, 1)
     expect_identical(f[[1]]$snv_filters$revel_value, 0.7)
     expect_identical(shiny::isolate(h$store$last_applied$source), "filter_tab")
+    expect_identical(h$status(), "Filtered SNV: 1 / 1; SV: 1 / 1")
   })
 })

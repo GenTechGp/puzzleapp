@@ -79,55 +79,13 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
       raw_filter_apply(filter_table = dt)
     })
 
-    raw_filter_apply <- function(filter_table){
-      cat("[filterServer] Apply filters clicked\n")
-      snvs_data <- shared_store$original_data[["SNV"]]
-      svs_data <- shared_store$original_data[["SV"]]
-      panel_app_genes <- shared_store$panel_app_genes
-      vep_consequences <- shared_store$vep_consequences
-      phenotype_data <- shared_store$phenotype_data
-      pedigree <- shared_store$pedigree
-      if (is.null(snvs_data) || is.null(svs_data) || is.null(pedigree) || is.null(panel_app_genes) || is.null(vep_consequences) || is.null(phenotype_data)) {
-        notify("No data available to filter. Please load datasets in the Home tab.", type = "error")
-        return()
-      }
-
-      filters       <- try_notify(puzzlecore_parse_filter_table(filter_table))
+    # Filters with the table as edited, as the Filter tab's Apply does (apply_filter_table())
+    raw_filter_apply <- function(filter_table) {
+      cat("[rawFilterServer] Apply filters clicked\n")
+      if (!filter_data_loaded(shared_store)) return()
+      filters <- try_notify(puzzlecore_parse_filter_table(filter_table))
       if (is.null(filters)) return()
-      snv_filters   <- filters$snv_filters
-      sv_filters    <- filters$sv_filters
-      allele_counts_dt <- try_notify(puzzlecore_allele_counts_table(shared_store$samples, snv_filters$inheritance_filter, snv_filters$custom_allele_counts))
-      if (is.null(allele_counts_dt)) return()
-
-      svlog_db <- shared_store$svlog_db
-      filtered_data <- try_notify(puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db))
-      if (is.null(filtered_data)) return()
-      shared_store$data_for_data[["SNV"]] <- filtered_data$snv
-      shared_store$data_for_data[["SV"]] <- filtered_data$sv
-
-      # add a check if columns order is same as before error out
-      col_order <- colnames(shared_store$original_data[["SNV"]])
-      col_order_filtered <- colnames(shared_store$data_for_data[["SNV"]])
-      if (!identical(col_order, col_order_filtered)) {
-        cat("original:", paste(col_order, collapse = ", "), "\n")
-        cat("filtered:", paste(col_order_filtered, collapse = ", "), "\n")
-        stop("Column order changed after filtering!")
-      }
-      shared_store$last_applied <- provenance_after_filter(filter_table, filters, panel_app_genes, allele_counts_dt,
-                                                           filtered_data$snv, filtered_data$sv, context = "rawFilterServer",
-                                                           source = "raw_filter_tab")
-      bump_version(version_type = "applied", shared_rx = shared_rx)
-      notify_session_output(shared_store)
-      notify(sprintf("snvs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SNV"]])), type = "message")
-      notify(sprintf("svs_data_filtered to %s rows", nrow(shared_store$data_for_data[["SV"]])), type = "message")
-      n_cohort_note <- n_cohort_filter_note(snvs_data, snv_filters)
-      if (!is.null(n_cohort_note)) notify(n_cohort_note, type = "warning", duration = NULL)
-
-      # add spliceai_filter to value_for_data
-      shared_store$value_for_data[["SNV"]] <- list(splice_numeric_threshold = snv_filters$spliceai_filter)
-      shared_store$value_for_data[["SV"]] <- list(splice_numeric_threshold = sv_filters$spliceai_filter)
-
-      bump_version(version_type = "data", shared_rx = shared_rx)
+      apply_filter_table(filter_table, filters, "raw_filter_tab", context = "rawFilterServer", shared_store, shared_rx)
     }
 
   })

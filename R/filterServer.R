@@ -236,20 +236,16 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
 
     outputOptions(output, "allele_ui", suspendWhenHidden = FALSE)
 
-    # FALSE, with a message, until all the data an Apply needs is loaded
-    filter_data_loaded <- function() {
-      needed <- list(shared_store$original_data[["SNV"]], shared_store$original_data[["SV"]], shared_store$pedigree,
-                     shared_store$panel_app_genes, shared_store$vep_consequences, shared_store$phenotype_data)
-      if (any(vapply(needed, is.null, TRUE))) {
-        notify("No data available to filter. Please load datasets in the Home tab.", type = "error")
-        return(FALSE)
-      }
-      TRUE
+    # Shows the status line of an Apply that filtered (apply_filter_table())
+    apply_filters <- function(filter_table, filters, source, allele_counts_dt = NULL) {
+      status <- apply_filter_table(filter_table, filters, source, context = "filtServer", shared_store, shared_rx,
+                                   allele_counts_dt = allele_counts_dt)
+      if (!is.null(status)) output$num_variants_after_filtering <- renderText(status)
     }
 
     observeEvent(input$btn_apply_filters, {
       cat("[filterServer] Apply filters clicked\n")
-      if (!filter_data_loaded()) return()
+      if (!filter_data_loaded(shared_store)) return()
       ped <- shared_store$samples
       allele_counts <- try_notify(getAlleleCounts(ped, input))
       if (is.null(allele_counts)) return()
@@ -262,7 +258,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         sample_id = names(allele_counts),
         allele_count = unlist(allele_counts, use.names = FALSE)
       )
-      apply_filter_table(filter_table, filters, allele_counts_dt, source = "filter_tab")
+      apply_filters(filter_table, filters, "filter_tab", allele_counts_dt)
     })
 
     # The filter a session load applies: params, the values it puts on screen
@@ -286,81 +282,8 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     # their table is drawn. They carry the same values, so the "Not applied"
     # line next to Apply only shows if the screen could not show one of them.
     apply_session_filters <- function(plan) {
-      if (is.null(plan) || !filter_data_loaded()) return()
-      sf <- plan$filters$snv_filters
-      allele_counts_dt <- try_notify(puzzlecore_allele_counts_table(shared_store$samples, sf$inheritance_filter, sf$custom_allele_counts))
-      if (is.null(allele_counts_dt)) return()
-      apply_filter_table(plan$table, plan$filters, allele_counts_dt, source = "session_load")
-    }
-
-    # Filters the loaded data and shows the result. source: "filter_tab" (Apply)
-    # or "session_load" (provenance_after_filter()).
-    apply_filter_table <- function(filter_table, filters, allele_counts_dt, source) {
-      snvs_data <- shared_store$original_data[["SNV"]]
-      svs_data <- shared_store$original_data[["SV"]]
-      panel_app_genes <- shared_store$panel_app_genes
-      vep_consequences <- shared_store$vep_consequences
-      phenotype_data <- shared_store$phenotype_data
-      pedigree <- shared_store$pedigree
-      snv_filters   <- filters$snv_filters
-      sv_filters    <- filters$sv_filters
-      svlog_db <- shared_store$svlog_db
-      filtered_data <- try_notify(puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db))
-      if (is.null(filtered_data)) return()
-      shared_store$data_for_data[["SNV"]] <- filtered_data$snv
-      shared_store$data_for_data[["SV"]] <- filtered_data$sv
-
-      # add a check if columns order is same as before error out
-      col_order <- colnames(shared_store$original_data[["SNV"]])
-      col_order_filtered <- colnames(shared_store$data_for_data[["SNV"]])
-      if (!identical(col_order, col_order_filtered)) {
-        cat("original:", paste(col_order, collapse = ", "), "\n")
-        cat("filtered:", paste(col_order_filtered, collapse = ", "), "\n")
-        stop("Column order changed after filtering!")
-      }
-      shared_store$last_applied <- provenance_after_filter(filter_table, filters, panel_app_genes, allele_counts_dt,
-                                                           filtered_data$snv, filtered_data$sv, context = "filtServer",
-                                                           source = source)
-      bump_version(version_type = "applied", shared_rx = shared_rx)
-      notify_session_output(shared_store)
-
-      snv_status <- sprintf("Filtered SNV: %s / %s", nrow(shared_store$data_for_data[["SNV"]]), nrow(shared_store$original_data[["SNV"]]))
-      sv_status <- sprintf("SV: %s / %s", nrow(shared_store$data_for_data[["SV"]]), nrow(shared_store$original_data[["SV"]]))
-      notify(snv_status, type = "message")
-      notify(sv_status, type = "message")
-      n_cohort_note <- n_cohort_filter_note(snvs_data, snv_filters)
-      if (!is.null(n_cohort_note)) notify(n_cohort_note, type = "warning", duration = NULL)
-
-      # Report typed genes that match no variant; must never block filtering
-      tryCatch({
-        chk <- check_typed_genes(
-          snv_filters$custom_genes, snv_filters$substract_panelapp_genes_filter, snv_filters$panelapp_filter,
-          snvs_data, svs_data, panel_app_genes, phenotype_data
-        )
-        notify_genes <- function(text, genes, type = "warning", duration = NULL) {
-          if (length(genes) > 0) notify(paste0(text, ": ", paste(genes, collapse = "; ")), type = type, duration = duration)
-        }
-        notify_genes("Custom genes not recognised (typo or outdated name?)", chk$custom$unknown)
-        notify_genes("Custom genes with no variants, found only in PanelApp (possibly an outdated name?)", chk$custom$possibly_outdated)
-        notify_genes("Custom genes with no variants in SNV/SV data", chk$custom$no_variant, type = "message", duration = 20)
-        if (isTRUE(chk$subtract$no_panel)) {
-          notify("Subtract genes have no effect: no PanelApp panel selected", type = "warning", duration = NULL)
-        } else {
-          notify_genes("Subtract genes not in the selected PanelApp panels (no effect)", chk$subtract$no_effect)
-        }
-        notify_genes("Subtract genes not recognised (typo or outdated name?)", chk$subtract$unknown)
-      }, error = function(e) log_warn(sprintf("[filtServer] typed gene check failed: %s", conditionMessage(e))))
-
-      # show snv_status and sv_status
-      output$num_variants_after_filtering <- renderText({
-        paste(snv_status, sv_status, sep = "; ")
-      })
-
-      # add spliceai_filter to value_for_data
-      shared_store$value_for_data[["SNV"]] <- list(splice_numeric_threshold = snv_filters$spliceai_filter)
-      shared_store$value_for_data[["SV"]] <- list(splice_numeric_threshold = sv_filters$spliceai_filter)
-
-      bump_version(version_type = "data", shared_rx = shared_rx)
+      if (is.null(plan) || !filter_data_loaded(shared_store)) return()
+      apply_filters(plan$table, plan$filters, "session_load")
     }
 
     # updateAnnotationSelection <- function(selected_option, checkbox_id, session) {

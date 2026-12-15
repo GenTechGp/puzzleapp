@@ -367,8 +367,8 @@ test_that("unapplied_state explains why the table on screen does not belong to t
     save = "Session not saved: the filter settings changed after the last Apply. Click Apply filters (or undo the changes), then save."))
   last$source <- "raw_filter_tab"
   expect_identical(st("other", last), list(
-    indicator = "Not applied: the table on screen comes from the Raw Filter tab; apply from the Filter tab.",
-    save = "Session not saved: the table on screen comes from the Raw Filter tab. Apply from the Filter tab, then save."))
+    indicator = "Not applied: the variant tables were filtered on the Raw Filter tab, not with these settings.",
+    save = "Session not saved: the variant tables were filtered on the Raw Filter tab, and a session saves this tab's settings. Click Apply filters, then save."))
   expect_null(st(h, last))                                         # raw-tab filter the Filter tab can show
   last$source <- "session_load"
   expect_identical(st("other", last), list(
