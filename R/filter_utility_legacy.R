@@ -828,6 +828,22 @@ load_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
 
 }
 
+# A filter as key = value (read_filter_file(), with_reset()) as a filter table
+# for puzzlecore_parse_filter_table(). PanelApp list names missing from
+# panel_app_genes are left out, as the restored dropdowns leave them out (the
+# load says so); the rest is unchanged.
+filter_table_of <- function(params, panel_app_genes) {
+  values <- vapply(params, function(v) if (length(v) == 0) NA_character_ else as.character(v[1]), "")
+  known <- if (!is.null(panel_app_genes) && "Level4" %in% names(panel_app_genes)) unique(panel_app_genes$Level4)
+  for (i in which(names(values) %in% c("PanelApp_Genes", "Substract_PanelApp_Gene_Lists"))) {
+    if (is.null(known) || is.na(values[i])) next
+    lists <- trimws(unlist(strsplit(values[i], "[;]+")))
+    lists <- lists[nzchar(lists)]
+    if (!all(lists %in% known)) values[i] <- paste(lists[lists %in% known], collapse = ";")
+  }
+  data.table::data.table(V1 = names(values), V2 = unname(values))
+}
+
 delete_session_data <- function(session_name, sessions_dir) {
   session_to_delete <- sprintf("%s/%s", sessions_dir, session_name)
   log_info(sprintf("[filtServer] Deleting session: %s", session_to_delete))

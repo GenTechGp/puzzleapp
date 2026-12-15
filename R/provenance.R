@@ -427,8 +427,9 @@ compare_session_provenance <- function(saved, inputs, filter, filter_error = NUL
 #                   custom allele counts landed): apply the session's filters
 #   "done"          result: compare_session_output()$message
 #   "uncomparable"  the session's filter could not be evaluated now
-# A session saved without a result says so whatever the state.
-session_provenance_message <- function(name, saved, cmp, state = "pending", result = NULL) {
+# A session saved without a result says so whatever the state. note (e.g.
+# filled_settings_note()) goes between the comparison and the result.
+session_provenance_message <- function(name, saved, cmp, state = "pending", result = NULL, note = "") {
   when <- format(as.POSIXct(saved$saved_at, format = "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), "%Y-%m-%d %H:%M UTC")
   head <- sprintf("Session '%s' loaded (saved %s, puzzleapp %s)", name, when, saved$inputs$puzzleapp_version)
   body <- if (length(cmp$differences) == 0) {
@@ -446,7 +447,7 @@ session_provenance_message <- function(name, saved, cmp, state = "pending", resu
     done = paste0(" Applied: ", result),
     uncomparable = " The result cannot be compared with the saved one.",
     stop("unknown state: ", state))
-  paste0(head, body, tail)
+  paste0(head, body, note, tail)
 }
 
 # Compare an Apply's output with a session's saved output.

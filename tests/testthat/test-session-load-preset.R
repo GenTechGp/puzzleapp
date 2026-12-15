@@ -9,7 +9,8 @@ library(testthat)
 # - the impact level dropdown: a restored level must not re-tick the consequence
 #   checkboxes from its terms, which drops terms ticked outside it.
 # Any change by the user still acts as before. Custom allele counts are drawn
-# with the restored values selected, so they need no report and no wait.
+# with the restored values selected, so they need no report and no wait. A load
+# applies the session's own filters.tsv at once, without waiting for the inputs.
 # =============================================================================
 
 skip_if_not_installed("shiny")
@@ -23,9 +24,15 @@ preset_load_store <- function(work_dir, vep) {
   shiny::reactiveValues(
     work_dir = work_dir,
     pedigree = data.table::data.table(sample_id = "P1", kinship = "proband"),
-    samples = lapply(c("P1", "M1", "F1"), function(id) list(sample_id = id)),
+    samples = list(
+      list(sample_id = "P1", kinship = "proband", status = "affected", sex = "male", code = "P"),
+      list(sample_id = "M1", kinship = "mother", status = "unaffected", sex = "female", code = "M"),
+      list(sample_id = "F1", kinship = "father", status = "unaffected", sex = "male", code = "F")
+    ),
     original_data = list(SNV = data.table::data.table(ID = 1L), SV = data.table::data.table(ID = 1L)),
     vep_consequences = vep,
+    panel_app_genes = data.table::data.table(Level4 = "Epilepsy", Entity_Name = "SCN1A", Sources = "Green"),
+    phenotype_data = data.table::data.table(HPO_ID = "HP:0001250"),
     last_applied = NULL, loaded_session = NULL, unplaced_flags = NULL
   )
 }
@@ -41,23 +48,36 @@ bundled_presets <- function(vep) puzzleapp:::read_search_files(NULL, flag_all = 
 # records what it was asked to restore, named "session" (a session's values over
 # Reset_all) or by preset (its values over Reset_SNV_SV); updateCheckboxGroupInput()
 # records the checkboxes the module ticks itself; radioButtons() records the Custom
-# allele counts the table is drawn with. h$load(name) loads session_filters, or
-# other_sessions[[name]]; h$applied(), h$ticked() and h$drawn() return what was
-# recorded since their last call (h$drawn(): the last count drawn per sample).
-# saved_presets: pre-saved filters (lists of key = value) in the working dir.
+# allele counts the table is drawn with; puzzlecore_variant_filter() records the
+# filters and allele table each Apply filters with (and keeps every row).
+# h$load(name) loads session_filters ("s1") or other_sessions[[name]], each also
+# written as the session's filters.tsv; h$applied(), h$ticked(), h$drawn() and
+# h$filtered() return what was recorded since their last call (h$drawn(): the
+# last count drawn per sample); h$provenance() what the last load passed to
+# notify_session_provenance(); h$store is the shared store, h$session_dir(name)
+# a session's directory. saved_presets: pre-saved filters in the working dir.
+write_filter_file <- function(params, path) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  writeLines(paste(names(params), unlist(params), sep = "\t"), path)
+}
+
 with_preset_module <- function(session_filters, steps, other_sessions = list(), saved_presets = list()) {
   work_dir <- withr::local_tempdir()
-  preset_dir <- file.path(work_dir, ".puzzleapp", "saved_filters")
-  dir.create(preset_dir, recursive = TRUE)
   for (name in names(saved_presets)) {
-    p <- saved_presets[[name]]
-    writeLines(paste(names(p), unlist(p), sep = "\t"), file.path(preset_dir, paste0(name, ".tsv")))
+    write_filter_file(saved_presets[[name]], file.path(work_dir, ".puzzleapp", "saved_filters", paste0(name, ".tsv")))
+  }
+  dir.create(file.path(work_dir, ".puzzleapp", "saved_filters"), recursive = TRUE, showWarnings = FALSE)
+  session_dir <- function(name) file.path(work_dir, ".puzzleapp", "saved_sessions", "P1", name)
+  for (name in c("s1", names(other_sessions))) {
+    write_filter_file(if (name == "s1") session_filters else other_sessions[[name]], file.path(session_dir(name), "filters.tsv"))
   }
   vep <- preset_load_vep()
   presets <- bundled_presets(vep)
   applied <- character()
   ticked <- list()
   drawn <- character()
+  filtered <- list()
+  provenance <- list()
   label <- function(params) {
     for (f in c(list(session_filters), other_sessions)) {
       if (identical(params, modifyList(presets$Reset_all, f))) return("session")
@@ -74,17 +94,24 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
       drawn[[sub("^.*allele_", "", inputId)]] <<- as.character(selected)
       shiny::radioButtons(inputId, label, choices = choices, selected = selected, ...)
     },
+    puzzlecore_variant_filter = function(snv_data, sv_data, snv_filters, sv_filters, allele_tab, ...) {
+      filtered[[length(filtered) + 1]] <<- list(snv_filters = snv_filters, allele_tab = allele_tab)
+      list(snv = snv_data, sv = sv_data)
+    },
     load_session_data = function(input, session_name, ...) {
       list(filters = other_sessions[[session_name]] %||% session_filters, flags = list(SNV = NULL, SV = NULL))
     },
-    notify_session_provenance = function(...) invisible(),
+    notify_session_provenance = function(name, session_dir, shared_store, applied_hash = NULL, note = "") {
+      provenance <<- list(applied_hash = applied_hash, note = note)
+    },
     notify_session_flags = function(...) invisible(),
     .package = "puzzleapp"
   )
   # the logger reads session$request, which the mock session only stubs, with a warning
+  store <- preset_load_store(work_dir, vep)
   withCallingHandlers(
     shiny::testServer(puzzleapp::selectFiltersServer,
-                      args = list(shared_store = preset_load_store(work_dir, vep), shared_rx = preset_load_rx()), {
+                      args = list(shared_store = store, shared_rx = preset_load_rx()), {
       h <- list(
         load = function(name = "s1") {
           session$setInputs(available_sessions = name)
@@ -92,7 +119,11 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
         },
         applied = function() { out <- applied; applied <<- character(); out },
         ticked = function() { out <- ticked; ticked <<- list(); out },
-        drawn = function() { output$allele_ui; out <- drawn; drawn <<- character(); out }
+        drawn = function() { output$allele_ui; out <- drawn; drawn <<- character(); out },
+        filtered = function() { out <- filtered; filtered <<- list(); out },
+        provenance = function() provenance,
+        store = store,
+        session_dir = session_dir
       )
       session$flushReact()  # the startup run, as when the app opens
       steps(session, h)
@@ -360,5 +391,87 @@ test_that("a Custom pre-saved filter's allele counts are drawn selected", {
     session$setInputs(pre_saved_filters = "Custom_trio")
     session$setInputs(inher = "Custom")
     expect_identical(h$drawn(), c(P1 = "1", M1 = "0", F1 = "0"))
+  })
+})
+
+# ---- The load's Apply ------------------------------------------------------------
+
+test_that("filter_table_of leaves out PanelApp lists missing from the snapshot, and nothing else", {
+  pa <- data.table::data.table(Level4 = c("Epilepsy", "Ataxia"))
+  params <- list(Inheritance = "Dominant/De Novo", PanelApp_Genes = "Epilepsy;Gone list;Ataxia",
+                 Substract_PanelApp_Gene_Lists = "Old list", SNV_REVEL = "0.5", SNV_N_Cohort_max = NA)
+  dt <- puzzleapp:::filter_table_of(params, pa)
+  expect_identical(dt[[1]], names(params))
+  expect_identical(dt[[2]], c("Dominant/De Novo", "Epilepsy;Ataxia", "", "0.5", NA))
+  known <- list(PanelApp_Genes = "Epilepsy; Ataxia")
+  expect_identical(puzzleapp:::filter_table_of(known, pa)[[2]], "Epilepsy; Ataxia")  # unchanged
+})
+
+test_that("a GUI-saved session: the load applies it at once, and its provenance check reads the same filter", {
+  complete <- modifyList(bundled_presets(preset_load_vep())$Reset_all, session_with_preset)
+  with_preset_module(complete, function(session, h) {
+    h$load()  # no Apply click, and nothing reported back by the browser
+    f <- h$filtered()
+    expect_length(f, 1)
+    expect_identical(f[[1]]$snv_filters$revel_value, 0.5)
+    last <- shiny::isolate(h$store$last_applied)
+    expect_identical(last$source, "session_load")
+    file_filter <- puzzleapp:::session_filter_fingerprint(file.path(h$session_dir("s1"), "filters.tsv"),
+                                                         shiny::isolate(shiny::reactiveValuesToList(h$store)))
+    expect_identical(last$filter$resolved_hash, file_filter$resolved_hash)
+    expect_identical(h$provenance(), list(applied_hash = last$filter$resolved_hash, note = ""))
+  })
+})
+
+test_that("a partial filters.tsv: the load applies what it shows, and the load box names the filled settings", {
+  presets <- bundled_presets(preset_load_vep())
+  with_preset_module(session_with_preset, function(session, h) {
+    h$load()
+    last <- shiny::isolate(h$store$last_applied)
+    shown <- puzzleapp:::puzzlecore_parse_filter_table(
+      puzzleapp:::filter_table_of(modifyList(presets$Reset_all, session_with_preset), NULL))
+    expect_identical(last$filter$resolved_hash, puzzleapp:::resolved_filter_hash(shown))
+    expect_identical(h$provenance()$applied_hash, last$filter$resolved_hash)
+    # every Reset all setting with a value that changes the filter, except the REVEL the session sets
+    filled <- c("SNV_SpliceAI_score", "SNV_gnomADv4_AF", "SNV_Genotype_quality", "SNV_Allele_balance",
+                "SNV_AlphaMissense", "SV_SVlog_gnomAD_AF", "SV_Genotype_quality", "SV_Allele_balance",
+                "SV_SVlog_min_recip_overlap")
+    expect_identical(h$provenance()$note, puzzleapp:::filled_settings_note(filled))
+  })
+})
+
+test_that("the load's Apply uses the session's Custom allele counts, drawn or not", {
+  with_preset_module(custom_session, function(session, h) {
+    h$load()
+    f <- h$filtered()
+    expect_length(f, 1)
+    tab <- f[[1]]$allele_tab
+    expect_identical(stats::setNames(tab$allele_count, tab$sample_id), c(P1 = "0-1", M1 = "0", F1 = ""))
+  })
+})
+
+test_that("the load's Apply leaves out PanelApp lists the snapshot lacks, as the restored dropdowns do", {
+  gone <- list(Inheritance = "Dominant/De Novo", PanelApp_Genes = "Gone list")
+  with_preset_module(gone, function(session, h) {
+    h$load()
+    f <- h$filtered()
+    expect_length(f, 1)
+    expect_length(f[[1]]$snv_filters$panelapp_filter, 0)
+  })
+})
+
+test_that("Apply after a load filters with the inputs on screen", {
+  # the table of the inputs on screen; the real one needs every Filter tab input
+  local_mocked_bindings(capture_filters = function(input, ...) {
+    data.table::data.table(Variable = c("Inheritance", "SNV_REVEL"), Value = c(input$inher, as.character(input$revel)))
+  }, .package = "puzzleapp")
+  with_preset_module(session_with_preset, function(session, h) {
+    h$load()
+    h$filtered()
+    session$setInputs(inher = "Dominant/De Novo", revel = 0.7, btn_apply_filters = 1)
+    f <- h$filtered()
+    expect_length(f, 1)
+    expect_identical(f[[1]]$snv_filters$revel_value, 0.7)
+    expect_identical(shiny::isolate(h$store$last_applied$source), "filter_tab")
   })
 })

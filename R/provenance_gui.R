@@ -11,6 +11,29 @@ session_filter_fingerprint <- function(filter_table, shared_store) {
   provenance_filter(filters, shared_store$panel_app_genes, allele_tab)
 }
 
+# A load shows and applies Reset all's values, then the session's (with_reset()).
+# The settings a partial filters.tsv leaves out whose Reset all value changes
+# the filter (e.g. SNV_gnomADv4_AF 1 instead of no AF filter); character(0)
+# when the file's own filter is the applied one. run_pipeline() leaves those
+# settings unset. file_params/reset_params: key = value lists; parse: such a
+# list -> parsed filter; applied_hash: resolved_filter_hash() of what was applied.
+session_filled_settings <- function(file_params, reset_params, parse, applied_hash) {
+  base <- resolved_filter_hash(parse(file_params))
+  if (identical(base, applied_hash)) return(character(0))
+  set <- function(v) length(v) > 0 && !is.na(v[1]) && nzchar(v[1])
+  missing <- setdiff(names(reset_params), names(file_params))
+  missing <- missing[vapply(reset_params[missing], set, TRUE)]
+  changes <- function(k) !identical(resolved_filter_hash(parse(c(file_params, reset_params[k]))), base)
+  missing[vapply(missing, changes, TRUE)]
+}
+
+# The load message's sentence on those settings ("" for none)
+filled_settings_note <- function(filled) {
+  if (length(filled) == 0) return("")
+  sprintf(paste(" Its filters.tsv does not set %s: the screen and this load's Apply use Reset all's values",
+                "for them, where run_pipeline() would leave them unset."), paste(filled, collapse = ", "))
+}
+
 # Resolved-filter hash of the Filter tab's current inputs.
 current_filter_hash <- function(input, phenos, shared_store) {
   filter_table <- capture_filters(input, phenos, shared_store$samples, flag_save_samples = TRUE,
@@ -37,6 +60,11 @@ unapplied_state <- function(current_hash, last) {
   if (identical(last$source, "raw_filter_tab")) {
     return(state("Not applied: the table on screen comes from the Raw Filter tab; apply from the Filter tab.",
                  "Session not saved: the table on screen comes from the Raw Filter tab. Apply from the Filter tab, then save."))
+  }
+  if (identical(last$source, "session_load")) {
+    why <- "the filter settings on screen differ from the loaded session's filter, which was applied"
+    return(state(sprintf("Not applied: %s.", why),
+                 sprintf("Session not saved: %s. Click Apply filters (or load the session again), then save.", why)))
   }
   why <- "the filter settings changed after the last Apply"
   state(sprintf("Not applied: %s.", why),
@@ -84,33 +112,37 @@ remove_session_notes <- function() {
 # is loaded now, in one box. If a result was recorded, arm the check that the
 # next Apply of the same filter runs (notify_session_output()); the load applies
 # the session's filters itself, and the box then shows the result.
-notify_session_provenance <- function(name, session_dir, shared_store) {
+# applied_hash: resolved_filter_hash() of the filter the load applies, which the
+# result is compared for (default: the session's filters.tsv as read now);
+# note: a sentence added to the message (filled_settings_note()).
+notify_session_provenance <- function(name, session_dir, shared_store, applied_hash = NULL, note = "") {
   shared_store$session_check <- NULL
   saved <- tryCatch(read_session_provenance(session_dir), error = function(e) e)
   if (inherits(saved, "error")) {
-    msg <- sprintf("Session '%s' loaded. Its provenance could not be read: %s", name, conditionMessage(saved))
+    msg <- sprintf("Session '%s' loaded. Its provenance could not be read: %s%s", name, conditionMessage(saved), note)
     log_warn(sprintf("[provenance] %s", msg))
     show_session_note(msg, warning = TRUE)
     return(invisible())
   }
   if (is.null(saved)) {
-    msg <- sprintf("Session '%s' loaded. No provenance recorded.", name)
+    msg <- sprintf("Session '%s' loaded. No provenance recorded.%s", name, note)
     log_info(sprintf("[provenance] %s", msg))
-    show_session_note(msg, warning = FALSE, duration = 10)
+    show_session_note(msg, warning = nzchar(note), duration = 10)
     return(invisible())
   }
   filter_error <- NULL
   filter <- tryCatch(session_filter_fingerprint(file.path(session_dir, "filters.tsv"), shared_store),
                      error = function(e) { filter_error <<- conditionMessage(e); NULL })
   cmp <- compare_session_provenance(saved, shared_store$provenance_inputs, filter, filter_error)
-  msg <- session_provenance_message(name, saved, cmp, state = if (is.null(filter)) "uncomparable" else "pending")
+  msg <- session_provenance_message(name, saved, cmp, state = if (is.null(filter)) "uncomparable" else "pending",
+                                    note = note)
   log_info(sprintf("[provenance] %s", msg))
-  show_session_note(msg, warning = length(cmp$differences) > 0)
-  # Compare against the session's filter as read now, which is what the
-  # restored inputs produce, even if this version reads it differently.
+  show_session_note(msg, warning = length(cmp$differences) > 0 || nzchar(note))
+  # Compare the result of the filter the load applies, which is what the
+  # restored inputs produce, even if this version reads the file differently.
   if (!no_value(saved$output) && !is.null(filter)) {
-    shared_store$session_check <- list(name = name, resolved_hash = filter$resolved_hash, output = saved$output,
-                                       saved = saved, cmp = cmp, waiting = FALSE)
+    shared_store$session_check <- list(name = name, resolved_hash = applied_hash %||% filter$resolved_hash,
+                                       output = saved$output, saved = saved, cmp = cmp, waiting = FALSE, note = note)
   }
 }
 
@@ -126,7 +158,7 @@ notify_session_output <- function(shared_store) {
   load_differs <- length(chk$cmp$differences) > 0
   if (!identical(last$filter$resolved_hash, chk$resolved_hash)) {
     if (!isTRUE(chk$waiting)) {
-      msg <- session_provenance_message(chk$name, chk$saved, chk$cmp, state = "waiting")
+      msg <- session_provenance_message(chk$name, chk$saved, chk$cmp, state = "waiting", note = chk$note %||% "")
       log_info(sprintf("[provenance] %s", msg))
       show_session_note(msg, warning = TRUE, update = TRUE)
       chk$waiting <- TRUE
@@ -136,7 +168,9 @@ notify_session_output <- function(shared_store) {
   }
   res <- compare_session_output(chk$output, last$output)
   log_info(sprintf("[provenance] Session '%s': this Apply %s", chk$name, res$message))
-  show_session_note(session_provenance_message(chk$name, chk$saved, chk$cmp, state = "done", result = res$message),
-                    warning = load_differs || !res$same, update = TRUE)
+  note <- chk$note %||% ""
+  show_session_note(session_provenance_message(chk$name, chk$saved, chk$cmp, state = "done", result = res$message,
+                                               note = note),
+                    warning = load_differs || !res$same || nzchar(note), update = TRUE)
   shared_store$session_check <- NULL
 }

@@ -158,9 +158,13 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
       loaded <- load_session_data(input, input$available_sessions, sessions_dir(), snvs_data, svs_data, vep_consequences = shared_store$vep_consequences)
       if (!is.null(loaded)) {
-        restore_filter_inputs(with_reset("Reset_all", loaded$filters))
+        # Shown and applied: Reset all's values, then the session's
+        params <- with_reset("Reset_all", loaded$filters)
+        restore_filter_inputs(params)
         notify_unknown_panel_lists(loaded$filters, sprintf("Session '%s'", input$available_sessions))
-        notify_session_provenance(input$available_sessions, file.path(sessions_dir(), input$available_sessions), shared_store)
+        plan <- session_apply_plan(loaded$filters, params)
+        notify_session_provenance(input$available_sessions, file.path(sessions_dir(), input$available_sessions), shared_store,
+                                  applied_hash = plan$hash, note = filled_settings_note(plan$filled))
         notify_session_flags(input$available_sessions, file.path(sessions_dir(), input$available_sessions), loaded$flags, shared_store)
         shared_store$unplaced_flags <- lapply(loaded$flags, unplaced_flags)
         shared_store$loaded_session <- input$available_sessions
@@ -174,9 +178,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
         updateSelectizeInput(session, "pre_saved_filters", selected = target)
 
         # "loaded" is in the box notify_session_provenance() showed; it gets this Apply's result
-        isolate({
-          shinyjs::delay(500, shinyjs::click("btn_apply_filters"))
-        })
+        apply_session_filters(plan)
       }
     })
 
@@ -234,19 +236,20 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
 
     outputOptions(output, "allele_ui", suspendWhenHidden = FALSE)
 
+    # FALSE, with a message, until all the data an Apply needs is loaded
+    filter_data_loaded <- function() {
+      needed <- list(shared_store$original_data[["SNV"]], shared_store$original_data[["SV"]], shared_store$pedigree,
+                     shared_store$panel_app_genes, shared_store$vep_consequences, shared_store$phenotype_data)
+      if (any(vapply(needed, is.null, TRUE))) {
+        notify("No data available to filter. Please load datasets in the Home tab.", type = "error")
+        return(FALSE)
+      }
+      TRUE
+    }
+
     observeEvent(input$btn_apply_filters, {
       cat("[filterServer] Apply filters clicked\n")
-      snvs_data <- shared_store$original_data[["SNV"]]
-      svs_data <- shared_store$original_data[["SV"]]
-      panel_app_genes <- shared_store$panel_app_genes
-      vep_consequences <- shared_store$vep_consequences
-      phenotype_data <- shared_store$phenotype_data
-      pedigree <- shared_store$pedigree
-      if (is.null(snvs_data) || is.null(svs_data) || is.null(pedigree) || is.null(panel_app_genes) || is.null(vep_consequences) || is.null(phenotype_data)) {
-        notify("No data available to filter. Please load datasets in the Home tab.", type = "error")
-        return()
-      }
-      # ped <- convert_samples_to_pedigree(shared_store$samples)
+      if (!filter_data_loaded()) return()
       ped <- shared_store$samples
       allele_counts <- try_notify(getAlleleCounts(ped, input))
       if (is.null(allele_counts)) return()
@@ -255,12 +258,52 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       filter_table <- capture_filters(input, phenos(), ped, flag_save_samples=TRUE, flag_save_hpo_panelapp=TRUE, flag_save_presaved_filter=FALSE)
       filters       <- try_notify(puzzlecore_parse_filter_table(filter_table))
       if (is.null(filters)) return()
-      snv_filters   <- filters$snv_filters
-      sv_filters    <- filters$sv_filters
       allele_counts_dt <- data.table(
         sample_id = names(allele_counts),
         allele_count = unlist(allele_counts, use.names = FALSE)
       )
+      apply_filter_table(filter_table, filters, allele_counts_dt, source = "filter_tab")
+    })
+
+    # The filter a session load applies: params, the values it puts on screen
+    # (Reset all's, then the session's), with PanelApp lists this snapshot lacks
+    # left out as on screen. list(table, filters, hash, filled), filled: the
+    # settings the session's filters.tsv (file_params) leaves out that change
+    # the filter (session_filled_settings()). NULL, with a message, if unreadable.
+    session_apply_plan <- function(file_params, params) {
+      parse <- function(p) puzzlecore_parse_filter_table(filter_table_of(p, shared_store$panel_app_genes),
+                                                         vep_consequences = shared_store$vep_consequences)
+      try_notify({
+        filters <- parse(params)
+        hash <- resolved_filter_hash(filters)
+        list(table = filter_table_of(params, shared_store$panel_app_genes), filters = filters, hash = hash,
+             filled = session_filled_settings(file_params, filters_state$all[["Reset_all"]], parse, hash))
+      })
+    }
+
+    # Applies a session load's plan on the server, not the restored inputs: the
+    # browser reports those at no fixed time, and Custom allele counts only once
+    # their table is drawn. They carry the same values, so the "Not applied"
+    # line next to Apply only shows if the screen could not show one of them.
+    apply_session_filters <- function(plan) {
+      if (is.null(plan) || !filter_data_loaded()) return()
+      sf <- plan$filters$snv_filters
+      allele_counts_dt <- try_notify(puzzlecore_allele_counts_table(shared_store$samples, sf$inheritance_filter, sf$custom_allele_counts))
+      if (is.null(allele_counts_dt)) return()
+      apply_filter_table(plan$table, plan$filters, allele_counts_dt, source = "session_load")
+    }
+
+    # Filters the loaded data and shows the result. source: "filter_tab" (Apply)
+    # or "session_load" (provenance_after_filter()).
+    apply_filter_table <- function(filter_table, filters, allele_counts_dt, source) {
+      snvs_data <- shared_store$original_data[["SNV"]]
+      svs_data <- shared_store$original_data[["SV"]]
+      panel_app_genes <- shared_store$panel_app_genes
+      vep_consequences <- shared_store$vep_consequences
+      phenotype_data <- shared_store$phenotype_data
+      pedigree <- shared_store$pedigree
+      snv_filters   <- filters$snv_filters
+      sv_filters    <- filters$sv_filters
       svlog_db <- shared_store$svlog_db
       filtered_data <- try_notify(puzzlecore_variant_filter(snv_data=snvs_data, sv_data=svs_data, snv_filters=snv_filters, sv_filters=sv_filters, pedigree=pedigree, allele_tab=allele_counts_dt, panel_app_genes=panel_app_genes, vep_consequences=vep_consequences, phenotype_data=phenotype_data, svlog_db=svlog_db))
       if (is.null(filtered_data)) return()
@@ -277,7 +320,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
       shared_store$last_applied <- provenance_after_filter(filter_table, filters, panel_app_genes, allele_counts_dt,
                                                            filtered_data$snv, filtered_data$sv, context = "filtServer",
-                                                           source = "filter_tab")
+                                                           source = source)
       bump_version(version_type = "applied", shared_rx = shared_rx)
       notify_session_output(shared_store)
 
@@ -318,7 +361,7 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       shared_store$value_for_data[["SV"]] <- list(splice_numeric_threshold = sv_filters$spliceai_filter)
 
       bump_version(version_type = "data", shared_rx = shared_rx)
-    })
+    }
 
     # updateAnnotationSelection <- function(selected_option, checkbox_id, session) {
     #   # annotation_map <- list(

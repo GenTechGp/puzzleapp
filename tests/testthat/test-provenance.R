@@ -370,6 +370,12 @@ test_that("unapplied_state explains why the table on screen does not belong to t
     indicator = "Not applied: the table on screen comes from the Raw Filter tab; apply from the Filter tab.",
     save = "Session not saved: the table on screen comes from the Raw Filter tab. Apply from the Filter tab, then save."))
   expect_null(st(h, last))                                         # raw-tab filter the Filter tab can show
+  last$source <- "session_load"
+  expect_identical(st("other", last), list(
+    indicator = "Not applied: the filter settings on screen differ from the loaded session's filter, which was applied.",
+    save = paste("Session not saved: the filter settings on screen differ from the loaded session's filter, which was applied.",
+                 "Click Apply filters (or load the session again), then save.")))
+  expect_null(st(h, last))                                         # restored inputs match the session's filter
   expect_identical(st(h, list(filter = NULL, error = "boom"))$save,
                    "Session not saved: the provenance of the last Apply could not be recorded (boom).")
 })
@@ -556,6 +562,47 @@ test_that("the load box stays open when anything differs, and says when there is
   puzzleapp:::notify_session_provenance("old", file.path(d, "old"), store)
   expect_identical(notes$all[[4]]$msg, "Session 'old' loaded. No provenance recorded.")
   expect_false(notes$all[[4]]$warning)
+})
+
+test_that("session_filled_settings names the left-out settings whose Reset all value changes the filter", {
+  # a toy parser: only a and b are filter settings; c reads the same set or unset
+  parse <- function(p) list(snv_filters = list(a = p$a, b = p$b), sv_filters = list())
+  reset <- list(Label = "Reset", a = "", b = "0", c = "FALSE", d = "")
+  applied <- function(file) puzzleapp:::resolved_filter_hash(parse(utils::modifyList(reset, file)))
+  f <- function(file) puzzleapp:::session_filled_settings(file, reset, parse, applied(file))
+  expect_identical(f(list(a = "1")), "b")
+  expect_identical(f(list(a = "1", b = "0.5")), character(0))   # sets every setting that matters
+  expect_identical(f(reset), character(0))                       # a complete file
+  expect_identical(puzzleapp:::filled_settings_note(character(0)), "")
+  expect_identical(puzzleapp:::filled_settings_note(c("SNV_REVEL", "SNV_gnomADv4_AF")),
+                   paste(" Its filters.tsv does not set SNV_REVEL, SNV_gnomADv4_AF: the screen and this load's Apply",
+                         "use Reset all's values for them, where run_pipeline() would leave them unset."))
+})
+
+test_that("the load box names a partial filters.tsv, and compares the result of the filter the load applied", {
+  d <- local_dir()
+  r <- session_records(d)
+  notes <- local_session_notes(r)
+  store <- new.env()
+  store$provenance_inputs <- r$inputs
+  note <- puzzleapp:::filled_settings_note(c("SNV_gnomADv4_AF", "SNV_REVEL"))
+
+  puzzleapp:::notify_session_provenance("s1", save_test_session(d, "s1", r), store, applied_hash = "applied", note = note)
+  expect_match(notes$all[[1]]$msg, paste0("data and filter.", note, " Applying its filters"), fixed = TRUE)
+  expect_true(notes$all[[1]]$warning)
+  expect_identical(store$session_check$resolved_hash, "applied")
+
+  # the load's Apply of that filter completes the check; the note stays in the box
+  store$last_applied <- utils::modifyList(r$last_applied, list(filter = list(resolved_hash = "applied")))
+  puzzleapp:::notify_session_output(store)
+  expect_match(notes$all[[2]]$msg, paste0(note, " Applied: reproduces the saved result exactly"), fixed = TRUE)
+  expect_true(notes$all[[2]]$warning)
+
+  # without provenance the note still shows
+  dir.create(file.path(d, "old"))
+  puzzleapp:::notify_session_provenance("old", file.path(d, "old"), store, note = note)
+  expect_identical(notes$all[[3]]$msg, paste0("Session 'old' loaded. No provenance recorded.", note))
+  expect_true(notes$all[[3]]$warning)
 })
 
 # =============================================================================
