@@ -72,9 +72,14 @@ check_data <- function(label, data, table_schema) {
   allowed_existing <- unique(c(intersect(fixed_names, orig_names), orig_names[starts_with_any(orig_names, prefixes)]))
   dropped_cols <- setdiff(orig_names, allowed_existing)
 
-  # Final subset includes allowed existing + the newly added fixed columns
+  # Final columns: allowed existing + the newly added fixed columns, in that
+  # order. Dropped and reordered in place: data[, ..keep_final] copied every
+  # column on every load (FEAT-09), though a preprocessed TSV drops nothing.
+  # As that subset did, the first of a repeated name is kept.
   keep_final <- unique(c(allowed_existing, missing_fixed))
-  data <- data[, ..keep_final]
+  drop_at <- which(!names(data) %in% keep_final | duplicated(names(data)))
+  if (length(drop_at)) data[, (drop_at) := NULL]
+  data.table::setcolorder(data, keep_final)
 
   cat(sprintf("Data check for %s:\n", label))
   cat(sprintf("Missing columns added: %d\n", length(missing_fixed)))

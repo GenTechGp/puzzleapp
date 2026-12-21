@@ -94,6 +94,45 @@ test_that("an optional has_suffix base (PS) may be absent and is not invented", 
 })
 
 # =============================================================================
+# check_data() — dropping and ordering columns, in place (FEAT-09)
+# =============================================================================
+
+drop_schema <- function() {
+  schema_of(name = c("ID", "CHROM", "POS", "AD", "NOTE"), has_suffix = c(0, 0, 0, 1, 0),
+            default_type = c("string", "string", "integer", "integer", "string"))
+}
+
+# Order: fixed columns in schema order (added ones too: := grows names(data), so
+# orig_names sees them), then the per-sample columns in file order.
+test_that("unknown columns are dropped and the rest ordered: fixed columns in schema order, then per-sample", {
+  d <- data.table(POS = 1:2, EXTRA = c("x", "y"), ID = c("a", "b"), AD_1 = 3:4, CHROM = "chr1")
+  out <- check_output("t", d, drop_schema())
+  expect_true(any(grepl("Columns dropped: 1", out, fixed = TRUE)))
+  res <- quiet_check("t", data.table(POS = 1:2, EXTRA = c("x", "y"), ID = c("a", "b"), AD_1 = 3:4, CHROM = "chr1"),
+                     drop_schema())
+  expect_identical(names(res), c("ID", "CHROM", "POS", "NOTE", "AD_1"))
+  expect_identical(res$ID, c("a", "b"))
+  expect_identical(res$POS, 1:2)
+  expect_identical(res$AD_1, 3:4)
+  expect_true(all(is.na(res$NOTE)))
+  res[, NEW := 1L]   # still a data.table that := works on
+  expect_identical(res$NEW, c(1L, 1L))
+})
+
+test_that("of a repeated column name the first is kept", {
+  res <- quiet_check("t", data.table(ID = "a", ID = "b", CHROM = "chr1", POS = 1L, AD_1 = 1L, NOTE = ""), drop_schema())
+  expect_identical(names(res), c("ID", "CHROM", "POS", "NOTE", "AD_1"))
+  expect_identical(res$ID, "a")
+})
+
+test_that("a table with nothing to drop keeps its columns without copying them", {
+  d <- data.table(ID = c("a", "b"), CHROM = "chr1", POS = 1:2, AD_1 = 3:4, NOTE = NA_character_)
+  before <- vapply(d, address, "")
+  res <- quiet_check("t", d, drop_schema())
+  expect_identical(vapply(res, address, "")[names(before)], before)
+})
+
+# =============================================================================
 # check_data() — type reporting
 # =============================================================================
 
