@@ -588,8 +588,33 @@ expand_ranges_by_code <- function(data_ranges_dt, samples, names_to_expand) {
   rbind(data_ranges_dt[!name %in% names_to_expand], expanded, use.names = TRUE)
 }
 
-collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL) {
+# Size of an input file in bytes; 0 when no file is given or it does not exist.
+input_file_bytes <- function(path) {
+  if (is.character(path) && length(path) == 1 && nzchar(path) && file.exists(path)) as.numeric(file.size(path)) else 0
+}
+
+# File size for messages: "1.8 GB", "24 MB", "under 1 MB" (decimal units).
+format_file_size <- function(bytes) {
+  if (bytes >= 1e9) sprintf("%.1f GB", bytes / 1e9)
+  else if (bytes >= 1e6) sprintf("%.0f MB", bytes / 1e6)
+  else "under 1 MB"
+}
+
+# progress: NULL, or function(detail, value) that collect_inputs() calls before
+# reading each file (the Load Data progress box). value is the share of all the
+# input bytes read so far, as reading the files is most of the load time.
+# The SNV/Indel table is read last, so the box shows steps done before the
+# long read, and a missing file stops the load early.
+collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL, progress = NULL) {
   messages <- list()
+  # in the order they are read
+  bytes <- vapply(list(sv = input$svs_tsv, panel_app = input$panel_app, phenotype = input$phenotype_data,
+                       snv = input$snvs_tsv), input_file_bytes, numeric(1))
+  report <- function(step, detail) {
+    if (is.null(progress)) return(invisible(NULL))
+    done <- sum(bytes[seq_len(match(step, names(bytes)) - 1L)])
+    progress(detail = detail, value = done / max(sum(bytes), 1))
+  }
   # Collect sample info
   n <- input$num_individuals
   samples <- lapply(seq_len(n), function(i) {
@@ -621,31 +646,12 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL) {
     return(list(messages = messages))
   })
 
-  # SNVs
-  snvs_data <- NULL
-  snv_default_dt <- NULL
-  if (!is.null(input$snvs_tsv) && nzchar(input$snvs_tsv)) {
-    if (file.exists(input$snvs_tsv)) {
-      snvs_data <- puzzlecore_read_variant_tsv(input$snvs_tsv, nthreads = nthreads)
-      data_ranges_dt <- fread(system.file("extdata", "db", "table_schema", "snv_ranges.tsv", package = "puzzleapp"), nThread = nthreads)
-      data_ranges_dt <- expand_ranges_by_code(data_ranges_dt, samples, names_to_expand = c("VAF", "alt_allele_count"))
-      snv_default_dt <- make_boundary_table(snvs_data, round_base = 10, slice_pct = 100, add_row_id = TRUE, data_ranges = data_ranges_dt)
-      snvs_data <- add_row_id(snvs_data)
-    } else {
-      # shiny::showNotification("SNVs & Indels TSV file not found.", type = "error")
-      messages <- c(messages, "SNVs & Indels TSV file not found.")
-      return(list(messages = messages))
-    }
-  } else {
-    snvs_data <- data.table::data.table()
-    snv_default_dt <- data.table::data.table()
-  }
-
   # SVs
   svs_data <- NULL
   sv_default_dt <- NULL
   if (!is.null(input$svs_tsv) && nzchar(input$svs_tsv)) {
     if (file.exists(input$svs_tsv)) {
+      report("sv", sprintf("Reading SV table (%s)", format_file_size(bytes[["sv"]])))
       svs_data <- puzzlecore_read_variant_tsv(input$svs_tsv, nthreads = nthreads, snv = FALSE, add_svlog_columns = add_svlog_columns, svlog_db = svlog_db)
       data_ranges_dt <- fread(system.file("extdata", "db", "table_schema", "sv_ranges.tsv", package = "puzzleapp"), nThread = nthreads)
       data_ranges_dt <- expand_ranges_by_code(data_ranges_dt, samples, names_to_expand = c("VAF", "alt_allele_count"))
@@ -667,6 +673,7 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL) {
   if (!is.null(input$panel_app) && nzchar(input$panel_app)) {
     cat("input$panel_app:", input$panel_app, "\n")
     if (file.exists(input$panel_app)) {
+      report("panel_app", sprintf("Reading PanelApp gene lists (%s)", format_file_size(bytes[["panel_app"]])))
       panel_app_data <- puzzlecore_load_panel_app_data(file = input$panel_app)
       panel_app_default_dt <- make_boundary_table(panel_app_data, round_base = 10, slice_pct = 100, add_row_id = TRUE)
       panel_app_data <- add_row_id(panel_app_data)
@@ -685,6 +692,7 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL) {
   phenotype_default_dt <- NULL
   if (!is.null(input$phenotype_data) && nzchar(input$phenotype_data)) {
     if (file.exists(input$phenotype_data)) {
+      report("phenotype", sprintf("Reading HPO phenotypes (%s)", format_file_size(bytes[["phenotype"]])))
       phenotype_data <- puzzlecore_load_phenotype_data(file = input$phenotype_data)
       phenotype_default_dt <- make_boundary_table(phenotype_data, round_base = 10, slice_pct = 100, add_row_id = TRUE)
       phenotype_data <- add_row_id(phenotype_data)
@@ -696,6 +704,29 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL) {
   } else {
     messages <- c(messages, "Human Phenotype Ontology TSV file not provided.")
     return(list(messages = messages))
+  }
+
+  # SNVs: read last, as it takes most of the load time
+  snvs_data <- NULL
+  snv_default_dt <- NULL
+  if (!is.null(input$snvs_tsv) && nzchar(input$snvs_tsv)) {
+    if (file.exists(input$snvs_tsv)) {
+      # fread() makes every text value an R string on one core (FEAT-09)
+      report("snv", sprintf("Reading SNV/Indel table (%s). Slowest step: time grows with file size.",
+                            format_file_size(bytes[["snv"]])))
+      snvs_data <- puzzlecore_read_variant_tsv(input$snvs_tsv, nthreads = nthreads)
+      data_ranges_dt <- fread(system.file("extdata", "db", "table_schema", "snv_ranges.tsv", package = "puzzleapp"), nThread = nthreads)
+      data_ranges_dt <- expand_ranges_by_code(data_ranges_dt, samples, names_to_expand = c("VAF", "alt_allele_count"))
+      snv_default_dt <- make_boundary_table(snvs_data, round_base = 10, slice_pct = 100, add_row_id = TRUE, data_ranges = data_ranges_dt)
+      snvs_data <- add_row_id(snvs_data)
+    } else {
+      # shiny::showNotification("SNVs & Indels TSV file not found.", type = "error")
+      messages <- c(messages, "SNVs & Indels TSV file not found.")
+      return(list(messages = messages))
+    }
+  } else {
+    snvs_data <- data.table::data.table()
+    snv_default_dt <- data.table::data.table()
   }
 
   # SNVs vcf

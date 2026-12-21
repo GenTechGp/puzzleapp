@@ -33,6 +33,18 @@ dbOptsUI <- function(ns) {
 home_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tagList(
+    # Progress boxes (Load Data's) at the bottom left, clear of the busy spinner
+    # (bottom right, inst/app/app.R). Shiny puts them in the bottom-right
+    # notification panel with the messages; only the box holding a progress bar
+    # is moved, its size and margin as in that panel.
+    shiny::tags$head(shiny::tags$style(shiny::HTML("
+    .shiny-notification:has(.shiny-progress-notification) {
+        position: fixed;
+        left: 2px;
+        bottom: 2px;
+        width: 286px;
+    }
+    "))),
     shiny::br(),
     shiny::fluidRow(
       shiny::column(6, style = "padding: 1;", shiny::textInput(ns("yml_path"), label = NULL, placeholder = ".yml config file path (optional)", width = "100%")),
