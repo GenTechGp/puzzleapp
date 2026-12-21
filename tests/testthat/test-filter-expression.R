@@ -440,3 +440,46 @@ test_that("Compound Heterozygous gating keeps genes with no list inheritance", {
   expect_setequal(ch(FALSE), c("BI", "MONO", "CUST", "NOLIST"))
   expect_setequal(ch(TRUE), c("BI", "CUST", "NOLIST"))
 })
+
+# =============================================================================
+# A filter with no condition must not write into the loaded table. Its
+# expression is "(TRUE)", data[TRUE] returns a table that shares its columns
+# with data, and filter_dataset() annotates its result by reference (HPO_ID,
+# HPO_COUNT): the HPO terms of a Reset Apply leaked into original_data and
+# showed on every later Apply.
+# =============================================================================
+
+hpo_leak_data <- function() {
+  data.table(ID = paste0("v", 1:3), CHROM = "chr1", POS = 1:3, GENE_SYMBOL = c("SCN1A", "TP53", "SCN1A"),
+             HPO_ID = NA_character_, HPO_COUNT = 0L, clinvar_override = FALSE)
+}
+
+hpo_leak_filter <- function(data, hpo, is_snv) {
+  f <- puzzlecore_parse_filter_table(data.table(V1 = "HPO_Terms", V2 = hpo))
+  puzzleapp:::filter_dataset(data, if (is_snv) f$snv_filters else f$sv_filters, pedigree = list(),
+                             allele_tab = NULL, panel_app_genes = NULL, vep_consequences = NULL,
+                             phenotype_data = data.table(hpo_id = "HP:0001250", gene_symbol = "SCN1A"),
+                             is_snv = is_snv)
+}
+
+for (is_snv in c(TRUE, FALSE)) {
+  type <- if (is_snv) "SNV" else "SV"
+
+  test_that(sprintf("%s: a filter with no condition annotates HPO terms on its result only", type), {
+    data <- hpo_leak_data()
+    out <- hpo_leak_filter(data, "HP:0001250", is_snv)
+    expect_identical(out$HPO_ID, c("HP:0001250", NA, "HP:0001250"))
+    expect_identical(data$HPO_ID, rep(NA_character_, 3))
+    expect_identical(data$HPO_COUNT, rep(0L, 3))
+    shared <- vapply(names(data), function(col) identical(address(data[[col]]), address(out[[col]])), logical(1))
+    expect_false(any(shared))
+  })
+
+  test_that(sprintf("%s: HPO terms of an earlier no-condition filter do not carry over", type), {
+    data <- hpo_leak_data()
+    hpo_leak_filter(data, "HP:0001250", is_snv)
+    out <- hpo_leak_filter(data, "", is_snv)
+    expect_true(all(is.na(out$HPO_ID)))
+    expect_identical(out$HPO_COUNT, rep(0L, 3))
+  })
+}

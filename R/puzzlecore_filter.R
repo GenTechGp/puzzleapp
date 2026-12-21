@@ -884,7 +884,11 @@ filter_dataset <- function(data, filters, pedigree, allele_tab, panel_app_genes,
   # Apply filtering
   log_info(sprintf("[filtServer][filter_dataset] Filter expression: %s", combined_expression))
   tryCatch({
-    filtered_data <- data[eval(parse(text = combined_expression))]
+    keep <- data[, eval(parse(text = combined_expression))]
+    # A filter with no condition evaluates to a single TRUE, and data[TRUE]
+    # returns a table that shares its columns with data: the := below would
+    # then write into the loaded table. One value per row always gives a copy.
+    filtered_data <- data[rep_len(keep, nrow(data))]
   }, error = function(e) {
     message("Error evaluating filter expression: ", e$message)
     stop(e)
