@@ -10,8 +10,8 @@ Substract_PanelApp_Genes	No	Individual PanelApp genes to exclude		SLC4A4; TBX20;
 HPO_Terms	No	Human Phenotype Ontology (HPO) terms used for phenotype-driven prioritisation (annotation only, not used for filtering).		HP:0100022; HP:0100023
 SNV_Consequence	No	GUI shortcut, not a filter: VEP impact levels whose terms are ticked in SNV_Annotation. SNV_Annotation holds the applied selection.		HIGH;LOW
 SNV_Annotation	No	VEP terms		inframe_insertion;inframe_deletion;missense_variant;protein_altering_variant;3_prime_UTR_variant;
-SNV_Pathogenicity	No	ClinVar pathogenicity classification for SNVs/Indels		Likely pathogenic;Conflicting;Likely benign;Not available
-SNV_SpliceAI_score	No	Minimum SpliceAI score required for splice-impact SNVs/Indels	0	0.35
+SNV_Pathogenicity	No	ClinVar classes of SNVs/Indels to keep. Variants classed Pathogenic, Likely pathogenic or VUS (when listed) are also kept when other SNV filters would drop them, if their AF is below 0.05 (or below SNV_gnomADv4_AF when SNV_Use_AF is TRUE); inheritance, PanelApp/custom gene lists and SNV_N_Cohort_max still apply.		Likely pathogenic;Conflicting;Likely benign;Not available
+SNV_SpliceAI_score	No	SpliceAI override: SNVs/Indels with any SpliceAI delta score (Donor_Loss, Donor_Gain, Acceptor_Loss, Acceptor_Gain) above this value are kept even when other SNV filters would drop them, if their AF is below 0.05 (or below SNV_gnomADv4_AF when SNV_Use_AF is TRUE); inheritance, PanelApp/custom gene lists and SNV_N_Cohort_max still apply. Never removes variants. 0 = off.	0	0.35
 SNV_gnomADv4_AF	No	Maximum allowed gnomAD v4 allele frequency for SNVs/Indels	1	0.02
 SNV_Affected_only	No	Only apply quality filters for SNVs/Indels present in affected individuals for filtering	FALSE	TRUE
 SNV_Genotype_quality	No	Minimum genotype quality (GQ) threshold for SNVs/Indels	0	34

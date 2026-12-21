@@ -52,7 +52,8 @@ AnnotUI <- function(ns, id_prefix = "snv") {
   if (is_snv) {
     ui_elements <- append(
       ui_elements,
-      list(numericInput(ns("spliceai_score"), "SpliceAI score:", 0, 0, 1, 0.05))
+      list(numericInput(ns("spliceai_score"), "SpliceAI score:", 0, 0, 1, 0.05),
+           helpText("Only adds variants back, never removes"))
     )
   }
   tagList(ui_elements)
@@ -73,7 +74,9 @@ PathoUI <- function(ns, id_prefix = "snv") {
     tagList(
     h4("Pathogenicity"),
     selectInput(ns(paste0(id_prefix, "pathogenicity")), "Clinvar:", choices = pathogenicity_clinvar_select_opts, selected = "None", selectize = FALSE),
-    checkboxGroupInput(ns(paste0(id_prefix, "clinvar_checkboxes")), NULL, choices = pathogenicity_clinvar_opts)
+    checkboxGroupInput(ns(paste0(id_prefix, "clinvar_checkboxes")), NULL, choices = pathogenicity_clinvar_opts),
+    # the ClinVar override is SNV-only (filter_dataset())
+    if (id_prefix == "") helpText("Ticked P/LP/VUS override other filters")
   )
 }
 
@@ -209,6 +212,7 @@ PopulationUI_0 <- function(ns) {
   tagList(
     h4("Population Evidence"),
     selectInput(ns("sv_population_similarity_criteria"), "Similarity/Matching criteria:", choices = choices_similarity_criteria, selected = "None", selectize = FALSE),
+    helpText("Not functional yet"),
     sliderInput(ns("sv_reciprocal_overlap_fraction"), "Reciprocal overlap fraction - DEL,DUP,INV:", 0, 1, 0, ticks = FALSE),
     numericInput(ns("sv_max_breakpoint_distance"), "Max position distance (bp) - INS:", value = NULL, min = 0, step = 1),
     numericInput(ns("sv_max_delta_length"), "Max |delta len| (bp) - INS:", value = NULL, min = 0, step = 1)
@@ -346,7 +350,8 @@ phenotypeOptsUI <- function(ns) {
       actionButton(ns("phenotype_add"), NULL, icon("plus")),
       actionButton(ns("phenotype_remove"), NULL, icon("minus")),
       br(),
-      panelBox(ns("phenotype"), "Selected HPO terms:", height = "10vh", count = TRUE)
+      panelBox(ns("phenotype"), "Selected HPO terms:", height = "10vh", count = TRUE),
+      helpText("Annotates only, removes no variants")
       )
     )
   )
