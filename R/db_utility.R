@@ -156,8 +156,10 @@ make_boundary_table <- function(x,
     }
   }
 
-  # ---- Diagnostics (unchanged baseline) --------------------------
-  for (col in cols) {
+  # ---- Diagnostics (log only) ------------------------------------
+  # Only when verbose: it copies every number column (v[!is.na(v)]), about
+  # 2 s on a 5M-row table on every load (FEAT-09).
+  if (isTRUE(verbose)) for (col in cols) {
     v <- x[[col]]
     cls <- paste(class(v), collapse = ",")
     if (col %in% num_cols) {
@@ -225,7 +227,11 @@ make_boundary_table <- function(x,
 
     # Factor
     if (is_fac[col]) {
-      v_non_na_levels <- unique(as.character(v[!is.na(v)]))
+      # Used values in order of first appearance. unique() of a factor works on
+      # its codes; unique(as.character(v[!is.na(v)])) made two copies of the
+      # column (FEAT-09).
+      used <- unique(v)
+      v_non_na_levels <- as.character(used[!is.na(used)])
       n_used <- length(v_non_na_levels)
       if (n_used >= 2) {
         l1 <- v_non_na_levels[1]
@@ -382,12 +388,13 @@ make_boundary_table <- function(x,
       }
       if (used_override) next
 
-      # Fall back to observed min/max with floor/ceil
-      v_no_na <- v[!is.na(v)]
-      if (!length(v_no_na)) next
-
-      vmin <- suppressWarnings(min(v_no_na))
-      vmax <- suppressWarnings(max(v_no_na))
+      # Fall back to observed min/max with floor/ceil. na.rm, not
+      # v[!is.na(v)], which copied every number column (FEAT-09).
+      vmin <- suppressWarnings(min(v, na.rm = TRUE))
+      vmax <- suppressWarnings(max(v, na.rm = TRUE))
+      # An all-NA column gets no min/max: min() then gives Inf (integer64: its
+      # largest value). is.na() is only checked in those cases.
+      if ((is_integer64(v) || !is.finite(vmin)) && all(is.na(v))) next
 
       if (is_date(v)) {
         vmin_r <- as.Date(floor_to_base(as.numeric(vmin), round_base), origin = "1970-01-01")
