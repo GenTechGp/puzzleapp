@@ -183,6 +183,8 @@ home_server <- function(id, shared_store, shared_rx) {
       progress <- shiny::Progress$new(session)
       on.exit(progress$close(), add = TRUE)
       progress$set(message = "Loading data", value = 0)
+      load_start <- Sys.time()
+      load_seconds <- function() as.numeric(difftime(Sys.time(), load_start, units = "secs"))
       create_work_dir(shared_store$work_dir, shared_store$sticky_work_dir)
       # Store in shared_store
       add_svlog_columns <- !is.null(paths$svlog_db)
@@ -192,8 +194,14 @@ home_server <- function(id, shared_store, shared_rx) {
          svlog_db <- data.table::fread(paths$svlog_db)
          shared_store$svlog_db <- svlog_db
       }
+      steps <- progress_steps()  # the box lists the steps done, ticked
+      # Each step to the box and to the log, with the time since the box opened
+      show_step <- function(detail, value, done = detail) {
+        log_info(sprintf("[HomeServer] Load at %.1f s: %s", load_seconds(), detail))
+        progress$set(detail = steps(detail, done), value = value)
+      }
       collected <- collect_inputs(input, add_svlog_columns = add_svlog_columns, svlog_db = svlog_db,
-                                  progress = function(detail, value) progress$set(detail = detail, value = value))
+                                  progress = show_step)
       if (length(collected$messages) > 0) {
         # stays until the user closes it, so it can be read while fixing the inputs
         for (msg in collected$messages) {
@@ -202,7 +210,7 @@ home_server <- function(id, shared_store, shared_rx) {
         shinyjs::enable("load_data")
         return()
       }
-      progress$set(detail = "Preparing tables", value = 1)
+      show_step("Preparing tables", value = 1)
 
 
       shared_store$data_for_data[["[SNV]_Boundary"]] <- collected$snv_default_dt
@@ -335,6 +343,7 @@ home_server <- function(id, shared_store, shared_rx) {
       log_info(paste(msgs, collapse = "\n"))
       notify(paste(msgs, collapse = "\n"), type = "message", duration = 30)
       notify("Data loaded! Switch to Filter, SNV/Indel, SV tabs.", type = "message", duration = 20)
+      log_info(sprintf("[HomeServer] Load done in %.1f s", load_seconds()))
 
       shinyjs::disable("load_yml")
 

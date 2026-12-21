@@ -38,8 +38,8 @@ test_that("each file is reported before it is read, SNV/Indel last, with the sha
   on.exit(unlink(dir, recursive = TRUE))
   input <- load_progress_input(dir)
   calls <- list()
-  invisible(capture.output(res <- collect_inputs(input, progress = function(detail, value) {
-    calls[[length(calls) + 1L]] <<- list(detail = detail, value = value)
+  invisible(capture.output(res <- collect_inputs(input, progress = function(detail, value, done) {
+    calls[[length(calls) + 1L]] <<- list(detail = detail, value = value, done = done)
   })))
   expect_length(res$messages, 0)
   expect_identical(nrow(res$snvs_data), 2L)
@@ -51,8 +51,21 @@ test_that("each file is reported before it is read, SNV/Indel last, with the sha
     "Reading HPO phenotypes (under 1 MB)",
     "Reading SNV/Indel table (under 1 MB). Slowest step: time grows with file size."
   ))
+  expect_identical(vapply(calls, `[[`, "", "done"), c(
+    "SV table (under 1 MB)", "PanelApp gene lists (under 1 MB)", "HPO phenotypes (under 1 MB)",
+    "SNV/Indel table (under 1 MB)"
+  ))
   b <- file.size(c(input$svs_tsv, input$panel_app, input$phenotype_data, input$snvs_tsv))
   expect_equal(vapply(calls, `[[`, 0, "value"), cumsum(c(0, b[1:3])) / sum(b))
+})
+
+test_that("the box lists the steps done, ticked, above the current one", {
+  steps <- progress_steps()
+  expect_identical(steps("Reading SV table (24 MB)", "SV table (24 MB)"), "Reading SV table (24 MB)")
+  expect_identical(steps("Reading SNV/Indel table (1.8 GB). Slowest step.", "SNV/Indel table (1.8 GB)"),
+                   "\u2713 SV table (24 MB)\nReading SNV/Indel table (1.8 GB). Slowest step.")
+  expect_identical(steps("Preparing tables"),
+                   "\u2713 SV table (24 MB)\n\u2713 SNV/Indel table (1.8 GB)\nPreparing tables")
 })
 
 test_that("a missing PanelApp file stops the load before the SNV/Indel table is read", {
@@ -62,7 +75,7 @@ test_that("a missing PanelApp file stops the load before the SNV/Indel table is 
   input <- load_progress_input(dir)
   input$panel_app <- file.path(dir, "missing.tsv")
   details <- character()
-  invisible(capture.output(res <- collect_inputs(input, progress = function(detail, value) {
+  invisible(capture.output(res <- collect_inputs(input, progress = function(detail, value, done) {
     details[length(details) + 1L] <<- detail
   })))
   expect_identical(res$messages, list("PanelApp TSV file not found."))

@@ -44,6 +44,34 @@ home_ui <- function(id) {
         bottom: 2px;
         width: 286px;
     }
+    /* steps on their own lines, below the title (progress_steps()) */
+    .shiny-progress-notification .progress-detail {
+        display: block;
+        white-space: pre-line;
+    }
+    .puzzleapp-elapsed {
+        font-size: 80%;
+        color: #555;
+        margin-top: 2px;
+    }
+    "))),
+    # Elapsed time in progress boxes. The server cannot update the box while it
+    # reads a large table (Load Data's SNV/Indel table), so the browser counts:
+    # a box gets an Elapsed line when first seen, updated every half second.
+    shiny::tags$head(shiny::tags$script(shiny::HTML("
+    setInterval(function() {
+      document.querySelectorAll('.shiny-progress-notification .progress-text').forEach(function(box) {
+        var line = box.querySelector('.puzzleapp-elapsed');
+        if (!line) {
+          line = document.createElement('div');
+          line.className = 'puzzleapp-elapsed';
+          line.dataset.start = Date.now();
+          box.appendChild(line);
+        }
+        var s = Math.floor((Date.now() - Number(line.dataset.start)) / 1000);
+        line.textContent = 'Elapsed: ' + (s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s');
+      });
+    }, 500);
     "))),
     shiny::br(),
     shiny::fluidRow(
@@ -170,7 +198,13 @@ home_ui <- function(id) {
 
     fluidRow(
       column(12, style = "margin-top: 20px; text-align: center;",
-        shiny::tags$p("A genomic variants explorer by GenomeTechLab at Garvan Institute of Medical Research (Google Chrome recommended)")
+        shiny::tags$p(
+          "A genomic variants explorer by",
+          # opens in a new tab: leaving this page would end the session
+          shiny::tags$a("Genomic Technologies Group", href = "https://github.com/GenTechGp",
+                        target = "_blank", rel = "noopener noreferrer"),
+          "(Google Chrome recommended)"
+        )
       )
     )
 

@@ -600,20 +600,37 @@ format_file_size <- function(bytes) {
   else "under 1 MB"
 }
 
-# progress: NULL, or function(detail, value) that collect_inputs() calls before
-# reading each file (the Load Data progress box). value is the share of all the
-# input bytes read so far, as reading the files is most of the load time.
-# The SNV/Indel table is read last, so the box shows steps done before the
-# long read, and a missing file stops the load early.
+# Text of the Load Data progress box: the steps done so far, ticked, one per
+# line, then the current step. Returns function(current, done = current), to
+# call at the start of each step; done is how the step is listed once the next
+# one starts.
+progress_steps <- function() {
+  done_steps <- character()
+  previous <- NULL
+  function(current, done = current) {
+    done_steps <<- c(done_steps, previous)
+    previous <<- done
+    paste(c(sprintf("\u2713 %s", done_steps), current), collapse = "\n")
+  }
+}
+
+# progress: NULL, or function(detail, value, done) that collect_inputs() calls
+# before reading each file (the Load Data progress box): detail says what is
+# being read, done is the short name of that step for once it is done. value
+# is the share of all the input bytes read so far, as reading the files is
+# most of the load time. The SNV/Indel table is read last, so the box shows
+# steps done before the long read, and a missing file stops the load early.
 collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL, progress = NULL) {
   messages <- list()
   # in the order they are read
   bytes <- vapply(list(sv = input$svs_tsv, panel_app = input$panel_app, phenotype = input$phenotype_data,
                        snv = input$snvs_tsv), input_file_bytes, numeric(1))
-  report <- function(step, detail) {
+  report <- function(step, what, note = NULL) {
     if (is.null(progress)) return(invisible(NULL))
-    done <- sum(bytes[seq_len(match(step, names(bytes)) - 1L)])
-    progress(detail = detail, value = done / max(sum(bytes), 1))
+    label <- sprintf("%s (%s)", what, format_file_size(bytes[[step]]))
+    read <- sum(bytes[seq_len(match(step, names(bytes)) - 1L)])
+    progress(detail = paste0("Reading ", label, if (!is.null(note)) paste0(". ", note)),
+             value = read / max(sum(bytes), 1), done = label)
   }
   # Collect sample info
   n <- input$num_individuals
@@ -651,7 +668,7 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL, pr
   sv_default_dt <- NULL
   if (!is.null(input$svs_tsv) && nzchar(input$svs_tsv)) {
     if (file.exists(input$svs_tsv)) {
-      report("sv", sprintf("Reading SV table (%s)", format_file_size(bytes[["sv"]])))
+      report("sv", "SV table")
       svs_data <- puzzlecore_read_variant_tsv(input$svs_tsv, nthreads = nthreads, snv = FALSE, add_svlog_columns = add_svlog_columns, svlog_db = svlog_db)
       data_ranges_dt <- fread(system.file("extdata", "db", "table_schema", "sv_ranges.tsv", package = "puzzleapp"), nThread = nthreads)
       data_ranges_dt <- expand_ranges_by_code(data_ranges_dt, samples, names_to_expand = c("VAF", "alt_allele_count"))
@@ -673,7 +690,7 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL, pr
   if (!is.null(input$panel_app) && nzchar(input$panel_app)) {
     cat("input$panel_app:", input$panel_app, "\n")
     if (file.exists(input$panel_app)) {
-      report("panel_app", sprintf("Reading PanelApp gene lists (%s)", format_file_size(bytes[["panel_app"]])))
+      report("panel_app", "PanelApp gene lists")
       panel_app_data <- puzzlecore_load_panel_app_data(file = input$panel_app)
       panel_app_default_dt <- make_boundary_table(panel_app_data, round_base = 10, slice_pct = 100, add_row_id = TRUE)
       panel_app_data <- add_row_id(panel_app_data)
@@ -692,7 +709,7 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL, pr
   phenotype_default_dt <- NULL
   if (!is.null(input$phenotype_data) && nzchar(input$phenotype_data)) {
     if (file.exists(input$phenotype_data)) {
-      report("phenotype", sprintf("Reading HPO phenotypes (%s)", format_file_size(bytes[["phenotype"]])))
+      report("phenotype", "HPO phenotypes")
       phenotype_data <- puzzlecore_load_phenotype_data(file = input$phenotype_data)
       phenotype_default_dt <- make_boundary_table(phenotype_data, round_base = 10, slice_pct = 100, add_row_id = TRUE)
       phenotype_data <- add_row_id(phenotype_data)
@@ -712,8 +729,7 @@ collect_inputs <- function(input, add_svlog_columns = FALSE, svlog_db = NULL, pr
   if (!is.null(input$snvs_tsv) && nzchar(input$snvs_tsv)) {
     if (file.exists(input$snvs_tsv)) {
       # fread() makes every text value an R string on one core (FEAT-09)
-      report("snv", sprintf("Reading SNV/Indel table (%s). Slowest step: time grows with file size.",
-                            format_file_size(bytes[["snv"]])))
+      report("snv", "SNV/Indel table", note = "Slowest step: time grows with file size.")
       snvs_data <- puzzlecore_read_variant_tsv(input$snvs_tsv, nthreads = nthreads)
       data_ranges_dt <- fread(system.file("extdata", "db", "table_schema", "snv_ranges.tsv", package = "puzzleapp"), nThread = nthreads)
       data_ranges_dt <- expand_ranges_by_code(data_ranges_dt, samples, names_to_expand = c("VAF", "alt_allele_count"))
