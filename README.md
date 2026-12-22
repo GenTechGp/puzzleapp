@@ -141,6 +141,16 @@ command to run on your laptop, which may ask for your credentials twice, and a
 compute node's loopback and requires the token, so other Gadi users cannot use
 it. Treat the link as a password. Stop the app with `qdel <jobid>`.
 
+The container image sets R's memory settings `R_VSIZE=8G` and `R_NSIZE=40M`,
+which R reads when it starts and the Home tab shows. R then cleans up memory
+less often, so a large SNV/Indel table loads faster and one tab's loaded data
+slows the others less, at the cost of a higher peak (about 11 GB for a
+5.4M-row table). Singularity keeps the image's values over the host's, so
+change them with the `SINGULARITYENV_` prefix, e.g.
+`qsub -v SINGULARITYENV_R_VSIZE=12G,SINGULARITYENV_R_NSIZE=50M tests/qsub_launch.sh`
+(Docker: `docker run -e R_VSIZE=12G ...`). Every tab that loads data needs its
+own memory, so raise `-l mem` for several.
+
 ARE Virtual Desktop and RStudio sessions run inside a container that cannot
 start Singularity, so use the batch job above.
 

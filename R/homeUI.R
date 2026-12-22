@@ -24,6 +24,17 @@ dbOptsUI <- function(ns) {
 }
 
 
+# The R memory settings R_VSIZE and R_NSIZE, for a line on the Home tab. R
+# reads them only when it starts (the Dockerfile sets them); larger
+# values make loading large tables faster (FEAT-09).
+r_memory_settings_text <- function() {
+  show <- function(var, r_default) {
+    value <- Sys.getenv(var)
+    if (nzchar(value)) sprintf("%s = %s", var, value) else sprintf("%s not set (R default %s)", var, r_default)
+  }
+  sprintf("R memory settings: %s, %s", show("R_VSIZE", "6M"), show("R_NSIZE", "350k"))
+}
+
 #' Home Tab UI
 #'
 #' @param id Module ID
@@ -79,7 +90,9 @@ home_ui <- function(id) {
       shiny::column(1, shiny::actionButton(ns("load_yml"), "Load yml", class = "btn-primary")),
       shiny::column(1, shiny::actionButton(ns("save_yml"), "Save to yml", class = "btn-primary")),
       shiny::column(2),
-      shiny::column(2, shiny::actionButton(ns("open_new_session"), "Open new session in new tab", class = "btn-primary"))
+      # all tabs run in this one R process (FEAT-09: one tab's loaded data slows the others)
+      shiny::column(2, shiny::actionButton(ns("open_new_session"), "Open new session in new tab", class = "btn-primary",
+                                           title = "Not ideal: tabs share one R process. Better: a new puzzleapp job on another port."))
     ),
 
     shiny::fluidRow(
@@ -150,6 +163,7 @@ home_ui <- function(id) {
       shiny::column(2, shiny::actionButton(ns("load_data"), "Load Data", class = "btn-primary")),
       shiny::column(8)  # empty space
     ),
+    shiny::helpText(r_memory_settings_text()),
     shiny::br(),
     # Feedback text
     # shiny::textOutput(ns("status")),

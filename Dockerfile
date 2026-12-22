@@ -70,6 +70,11 @@ COPY --from=htstools /usr/local/libexec/bcftools /usr/local/libexec/bcftools
 COPY --from=builder /usr/local/lib/R/site-library /usr/local/lib/R/site-library
 COPY docker/entrypoint.R /usr/local/bin/puzzleapp-entrypoint.R
 
+# R memory settings, read when R starts (shown on the Home tab).
+# Large tables load faster; peak memory is higher.
+# Override: docker run -e R_VSIZE=..., or SINGULARITYENV_R_VSIZE=...
+ENV R_VSIZE=8G R_NSIZE=40M
+
 EXPOSE 8888
 WORKDIR /data
 ENTRYPOINT ["Rscript", "/usr/local/bin/puzzleapp-entrypoint.R"]
