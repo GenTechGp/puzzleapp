@@ -151,10 +151,10 @@ run_pipeline <- function(
   if (verbose && !is.null(snv_data) && !is.null(result_snv)) message(sprintf("[pipeline] SNV filtered rows: %s/%s", nrow(result_snv), nrow(snv_data)))
   if (verbose && !is.null(sv_data) && !is.null(result_sv)) message(sprintf("[pipeline] SV filtered rows: %s/%s", nrow(result_sv), nrow(sv_data)))
   # cat("colnames SNV:", paste(colnames(result_snv), collapse = ", "), "\n")
-  out_snv <- file.path(output_dir, "filtered_snv.tsv")
+  out_snv <- file.path(output_dir, PIPELINE_OUTPUT_FILES[["snv"]])
   write.table(result_snv, file = out_snv, sep = "\t", row.names = FALSE, quote = FALSE)
   if (verbose) message("[pipeline] Wrote: ", out_snv)
-  out_sv <- file.path(output_dir, "filtered_sv.tsv")
+  out_sv <- file.path(output_dir, PIPELINE_OUTPUT_FILES[["sv"]])
   write.table(result_sv, file = out_sv, sep = "\t", row.names = FALSE, quote = FALSE)
   if (verbose) message("[pipeline] Wrote: ", out_sv)
 
