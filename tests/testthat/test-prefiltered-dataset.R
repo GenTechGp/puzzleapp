@@ -174,3 +174,186 @@ test_that("the label gives each file's size or its absence, and the time", {
     prefiltered_dataset_label(c("x", "y"), c(2.1e8, NA), c(NA, 1.8e9), as.POSIXct(c("2026-12-10 14:32", "2026-01-02 03:04"))),
     c("x \u00b7 SNV 210 MB \u00b7 no SV \u00b7 2026-12-10 14:32", "y \u00b7 no SNV \u00b7 SV 1.8 GB \u00b7 2026-01-02 03:04"))
 })
+
+# =============================================================================
+# The dropdown: its choices, and what picking one puts in the TSV fields
+# =============================================================================
+
+# Two scanned datasets: "both" with both files, "snv_only" without filtered_sv.tsv
+picks_datasets <- function() {
+  data.table(name = c("both", "snv_only"), dir = c("/p/both", "/p/snv_only"),
+             snvs_tsv = c("/p/both/filtered_snv.tsv", "/p/snv_only/filtered_snv.tsv"),
+             svs_tsv = c("/p/both/filtered_sv.tsv", NA),
+             label = c("both \u00b7 SNV 1 MB", "snv_only \u00b7 SNV 2 MB"))
+}
+config_fields <- function() list(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/cfg/sv.tsv")
+
+test_that("the choices are a blank, the config entry, then each dataset's label with its folder as value", {
+  ch <- prefiltered_dataset_choices(picks_datasets())
+  expect_identical(unname(ch), c("", PREFILTERED_CONFIG_CHOICE, "/p/both", "/p/snv_only"))
+  expect_identical(names(ch), c("", "(TSVs from the config file)", "both \u00b7 SNV 1 MB", "snv_only \u00b7 SNV 2 MB"))
+  expect_identical(unname(prefiltered_dataset_choices(picks_datasets()[0])), c("", PREFILTERED_CONFIG_CHOICE))
+})
+
+test_that("picking a dataset fills both fields and keeps the paths it replaced", {
+  p <- prefiltered_pick("/p/both", picks_datasets(), config_fields())
+  expect_identical(p$fields, list(snvs_tsv = "/p/both/filtered_snv.tsv", svs_tsv = "/p/both/filtered_sv.tsv"))
+  expect_identical(p$base, config_fields())
+  expect_identical(p$note, "")
+})
+
+test_that("a dataset without one file puts that field back to its path from before, and says so", {
+  d <- picks_datasets()
+  p1 <- prefiltered_pick("/p/both", d, config_fields())
+  # from another dataset's SV path, not left mixed with it
+  p2 <- prefiltered_pick("/p/snv_only", d, p1$fields, p1$base, p1$filled)
+  expect_identical(p2$fields, list(snvs_tsv = "/p/snv_only/filtered_snv.tsv", svs_tsv = "/cfg/sv.tsv"))
+  expect_identical(p2$note, "'snv_only' has no filtered_sv.tsv, so SVs TSV is back to /cfg/sv.tsv.")
+  # no path from before: the field is emptied
+  p3 <- prefiltered_pick("/p/snv_only", d, list(snvs_tsv = "", svs_tsv = ""))
+  expect_identical(p3$fields$svs_tsv, "")
+  expect_identical(p3$note, "'snv_only' has no filtered_sv.tsv, so SVs TSV is empty.")
+})
+
+test_that("the config entry puts back the paths from before any pick", {
+  d <- picks_datasets()
+  p1 <- prefiltered_pick("/p/both", d, config_fields())
+  p2 <- prefiltered_pick("/p/snv_only", d, p1$fields, p1$base, p1$filled)
+  back <- prefiltered_pick(PREFILTERED_CONFIG_CHOICE, d, p2$fields, p2$base, p2$filled)
+  expect_identical(back$fields, config_fields())
+  expect_identical(back$note, "")
+})
+
+test_that("a path typed or loaded from a YAML after a pick becomes the new path from before", {
+  d <- picks_datasets()
+  p1 <- prefiltered_pick("/p/both", d, config_fields())
+  # Load yml (or typing) replaced the SNV field; the SV field still holds the pick's path
+  now <- list(snvs_tsv = "/other/snv.tsv", svs_tsv = p1$fields$svs_tsv)
+  back <- prefiltered_pick(PREFILTERED_CONFIG_CHOICE, d, now, p1$base, p1$filled)
+  expect_identical(back$fields, list(snvs_tsv = "/other/snv.tsv", svs_tsv = "/cfg/sv.tsv"))
+})
+
+test_that("a choice that is not a scanned dataset stops", {
+  expect_error(prefiltered_pick("/p/gone", picks_datasets(), config_fields()), "Not a scanned prefiltered dataset: /p/gone")
+})
+
+# =============================================================================
+# The Home tab (home_server): Scan fills the dropdown, a pick fills the fields
+# =============================================================================
+
+# Runs `steps(session, h)` against the Home module. The mock session drops what
+# update*Input() send the browser, so they are recorded instead: h$sent(id)
+# returns the last value sent to input id (value for a text field, list(choices,
+# selected, placeholder) for the dropdown) and h$browser() sets the TSV fields
+# to the values sent, as the browser would. h$notes() returns the
+# notifications ("type: text") and h$toggles() the shinyjs enable/disable
+# calls ("on:id" / "off:id") since their last call.
+with_home_module <- function(steps) {
+  sent <- list()
+  notes <- character()
+  toggles <- character()
+  local_mocked_bindings(
+    enable = function(id, ...) toggles <<- c(toggles, paste0("on:", id)),
+    disable = function(id, ...) toggles <<- c(toggles, paste0("off:", id)),
+    .package = "shinyjs"
+  )
+  local_mocked_bindings(
+    updateTextInput = function(session, inputId, label = NULL, value = NULL, placeholder = NULL) {
+      sent[[inputId]] <<- value
+    },
+    updateSelectizeInput = function(session, inputId, label = NULL, choices = NULL, selected = NULL,
+                                    options = list(), server = FALSE) {
+      sent[[inputId]] <<- list(choices = choices, selected = selected, placeholder = options$placeholder)
+    },
+    .package = "shiny"
+  )
+  local_mocked_bindings(
+    notify = function(ui, ..., type = "default") notes <<- c(notes, paste0(type, ": ", ui)),
+    .package = "puzzleapp"
+  )
+  rx <- list(data_version = shiny::reactiveVal(0L), panelapp_version = shiny::reactiveVal(0L),
+             applied_version = shiny::reactiveVal(0L))
+  quiet(withCallingHandlers(
+    shiny::testServer(puzzleapp::home_server, args = list(shared_store = shiny::reactiveValues(), shared_rx = rx), {
+      h <- list(
+        sent = function(id) sent[[id]],
+        browser = function() session$setInputs(snvs_tsv = sent$snvs_tsv, svs_tsv = sent$svs_tsv),
+        notes = function() { out <- notes; notes <<- character(); out },
+        toggles = function() { out <- toggles; toggles <<- character(); out }
+      )
+      session$flushReact()
+      steps(session, h)
+    }),
+    warning = function(w) {
+      if (grepl("session$request", conditionMessage(w), fixed = TRUE)) invokeRestart("muffleWarning")
+    }
+  ))
+}
+
+# Under root: "both" (older) with both files, "snv_only" (newer) without filtered_sv.tsv
+home_datasets <- function(root) {
+  make_set(root, "both", list(filtered_snv.tsv = table_text, filtered_sv.tsv = table_text), at(1))
+  make_set(root, "snv_only", list(filtered_snv.tsv = table_text), at(2))
+  root
+}
+
+test_that("Scan lists the folder's datasets; a pick fills both fields; the config entry puts them back", {
+  root <- home_datasets(withr::local_tempdir())
+  with_home_module(function(session, h) {
+    session$setInputs(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/cfg/sv.tsv", prefiltered_dir = root)
+    session$setInputs(scan_prefiltered = 1)
+    dd <- h$sent("prefiltered_dataset")
+    expect_identical(dd$choices, prefiltered_dataset_choices(scan_prefiltered_datasets(root)))
+    expect_identical(dd$selected, "")
+    expect_identical(dd$placeholder, "Pick one to fill the TSV fields below")
+
+    session$setInputs(prefiltered_dataset = file.path(root, "both"))
+    expect_identical(h$sent("snvs_tsv"), file.path(root, "both", "filtered_snv.tsv"))
+    expect_identical(h$sent("svs_tsv"), file.path(root, "both", "filtered_sv.tsv"))
+    h$browser()
+    session$setInputs(prefiltered_dataset = PREFILTERED_CONFIG_CHOICE)
+    expect_identical(c(h$sent("snvs_tsv"), h$sent("svs_tsv")), c("/cfg/snv.tsv", "/cfg/sv.tsv"))
+    expect_identical(h$notes(), character())
+  })
+})
+
+test_that("a dataset without filtered_sv.tsv puts the SVs field back to the config's path and says so", {
+  root <- home_datasets(withr::local_tempdir())
+  with_home_module(function(session, h) {
+    session$setInputs(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/cfg/sv.tsv", prefiltered_dir = root)
+    session$setInputs(scan_prefiltered = 1)
+    session$setInputs(prefiltered_dataset = file.path(root, "both"))
+    h$browser()
+    session$setInputs(prefiltered_dataset = file.path(root, "snv_only"))
+    expect_identical(h$sent("snvs_tsv"), file.path(root, "snv_only", "filtered_snv.tsv"))
+    expect_identical(h$sent("svs_tsv"), "/cfg/sv.tsv")
+    expect_identical(h$notes(), "warning: 'snv_only' has no filtered_sv.tsv, so SVs TSV is back to /cfg/sv.tsv.")
+  })
+})
+
+test_that("Scan says when the folder is missing or holds no dataset", {
+  root <- withr::local_tempdir()
+  with_home_module(function(session, h) {
+    session$setInputs(prefiltered_dir = file.path(root, "nope"))
+    session$setInputs(scan_prefiltered = 1)
+    notes <- h$notes()  # once: expect_match() evaluates its object twice
+    expect_match(notes, "^error: Folder not found: .*nope$")
+    expect_null(h$sent("prefiltered_dataset"))
+
+    session$setInputs(prefiltered_dir = root)
+    session$setInputs(scan_prefiltered = 2)
+    expect_identical(h$notes(), sprintf("warning: No prefiltered datasets in %s: no folder there holds filtered_snv.tsv or filtered_sv.tsv.", root))
+    expect_identical(h$sent("prefiltered_dataset")$choices, prefiltered_dataset_choices(scan_prefiltered_datasets(root)))
+    expect_identical(h$sent("prefiltered_dataset")$placeholder, "None found")
+  })
+})
+
+test_that("Scan and the dropdown are off while Load Data runs, and back on when it stops early", {
+  with_home_module(function(session, h) {
+    h$toggles()
+    session$setInputs(snvs_tsv = "", svs_tsv = "", load_data = 1)
+    expect_identical(h$toggles(), c(paste0("off:", c("load_data", "scan_prefiltered", "prefiltered_dataset")),
+                                    paste0("on:", c("load_data", "scan_prefiltered", "prefiltered_dataset"))))
+    expect_identical(h$notes(), "error: No data files specified to load.")
+  })
+})

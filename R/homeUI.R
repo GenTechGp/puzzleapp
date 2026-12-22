@@ -102,6 +102,15 @@ home_ui <- function(id) {
 
     shiny::uiOutput(ns("samples_panel")),
 
+    # A prefiltered dataset (a run_pipeline() output folder) fills the TSV fields below
+    shiny::fluidRow(
+      shiny::column(5, style = "padding: 1;", shiny::textInput(ns("prefiltered_dir"), "Prefiltered datasets folder:",
+        placeholder = "optional: a folder of run_pipeline() output folders", width = "100%")),
+      shiny::column(1, shiny::actionButton(ns("scan_prefiltered"), "Scan", class = "btn-primary", style = "margin-top: 25px;")),
+      shiny::column(6, style = "padding: 1;", shiny::selectizeInput(ns("prefiltered_dataset"), "Prefiltered dataset:",
+        choices = NULL, width = "100%", options = list(placeholder = "Scan a folder first")))
+    ),
+
     shiny::fluidRow(
       shiny::column(6, style = "padding: 1;", shiny::textInput(ns("snvs_vcf"), "SNVs & Indels VCF:", width = "100%")),
       shiny::column(6, style = "padding: 1;", shiny::textInput(ns("snvs_tsv"), "SNVs & Indels TSV:", width = "100%"))

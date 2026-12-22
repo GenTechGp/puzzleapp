@@ -159,12 +159,58 @@ home_server <- function(id, shared_store, shared_rx) {
       }
     })
 
+    # Prefiltered datasets: Scan lists the run_pipeline() output folders in the
+    # typed folder; picking one fills the TSV fields (Load Data then reads them)
+    prefiltered <- shiny::reactiveValues(datasets = NULL, base = NULL, filled = character())
+    shiny::observeEvent(input$scan_prefiltered, {
+      folder <- input$prefiltered_dir
+      found <- tryCatch(scan_prefiltered_datasets(folder), error = function(e) {
+        notify(conditionMessage(e), type = "error")
+        NULL
+      })
+      if (is.null(found)) return()
+      prefiltered$datasets <- found
+      log_info(sprintf("[HomeServer] Prefiltered datasets in %s: %d", trimws(folder), nrow(found)))
+      shiny::updateSelectizeInput(session, "prefiltered_dataset", choices = prefiltered_dataset_choices(found),
+                                  selected = "", options = list(placeholder = if (nrow(found)) {
+                                    "Pick one to fill the TSV fields below"
+                                  } else "None found"))
+      if (nrow(found) == 0) {
+        notify(sprintf("No prefiltered datasets in %s: no folder there holds %s or %s.", trimws(folder),
+                       PIPELINE_OUTPUT_FILES[["snv"]], PIPELINE_OUTPUT_FILES[["sv"]]), type = "warning")
+      }
+    })
+    shiny::observeEvent(input$prefiltered_dataset, ignoreInit = TRUE, {
+      choice <- input$prefiltered_dataset
+      if (!nzchar(choice)) return()
+      pick <- tryCatch(
+        prefiltered_pick(choice, prefiltered$datasets, list(snvs_tsv = input$snvs_tsv, svs_tsv = input$svs_tsv),
+                         prefiltered$base, prefiltered$filled),
+        error = function(e) { notify(conditionMessage(e), type = "error"); NULL })
+      if (is.null(pick)) return()
+      prefiltered$base <- pick$base
+      prefiltered$filled <- pick$filled
+      shiny::updateTextInput(session, "snvs_tsv", value = pick$fields$snvs_tsv)
+      shiny::updateTextInput(session, "svs_tsv", value = pick$fields$svs_tsv)
+      log_info(sprintf("[HomeServer] Prefiltered dataset picked: %s (SNV: %s, SV: %s)", choice,
+                       pick$fields$snvs_tsv, pick$fields$svs_tsv))
+      if (nzchar(pick$note)) notify(pick$note, type = "warning")
+    })
+
+    # Load Data and the prefiltered dataset picker (it only fills the TSV fields
+    # Load Data reads): off while loading and after a load, as a tab loads data
+    # once; back on when a load stops early
+    load_controls <- c("load_data", "scan_prefiltered", "prefiltered_dataset")
+    enable_load_controls <- function(on) {
+      for (id in load_controls) if (on) shinyjs::enable(id) else shinyjs::disable(id)
+    }
+
     shiny::observeEvent(input$load_data, {
       # disable load button to prevent multiple clicks
-      shinyjs::disable("load_data")
+      enable_load_controls(FALSE)
       if (nzchar(input$snvs_tsv) == 0 && nzchar(input$svs_tsv) == 0) {
         notify("No data files specified to load.", type = "error")
-        shinyjs::enable("load_data")
+        enable_load_controls(TRUE)
         return()
       }
       # clear_shared_store()
@@ -207,7 +253,7 @@ home_server <- function(id, shared_store, shared_rx) {
         for (msg in collected$messages) {
           notify(msg, type = "error", duration = NULL)
         }
-        shinyjs::enable("load_data")
+        enable_load_controls(TRUE)
         return()
       }
       show_step("Preparing tables", value = 1)

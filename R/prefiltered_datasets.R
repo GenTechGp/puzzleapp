@@ -55,3 +55,51 @@ prefiltered_dataset_label <- function(name, snv_bytes, sv_bytes, modified) {
   sprintf("%s \u00b7 %s \u00b7 %s \u00b7 %s", name, size_of("SNV", snv_bytes), size_of("SV", sv_bytes),
           format(modified, "%Y-%m-%d %H:%M"))
 }
+
+# The dropdown's value for "back to the TSVs from before any dataset was picked"
+PREFILTERED_CONFIG_CHOICE <- "<config>"
+
+# The dropdown's choices for scanned datasets (scan_prefiltered_datasets()):
+# a blank (shows the placeholder), the config entry, then each dataset's label
+# with its folder as the value
+prefiltered_dataset_choices <- function(datasets) {
+  c(stats::setNames("", ""),
+    stats::setNames(PREFILTERED_CONFIG_CHOICE, "(TSVs from the config file)"),
+    stats::setNames(datasets$dir, datasets$label))
+}
+
+# What the SNV and SV TSV fields hold after picking choice in the dropdown.
+# fields: list(snvs_tsv, svs_tsv) as they are now; filled: the paths picks put
+# in them so far; base: each field's path from before (from the config file or
+# typed), NULL until the first pick. A field holding a path no pick put there
+# is its new base. A dataset fills its files; for a file it lacks, the field
+# goes back to its base. The config entry puts both bases back.
+# Returns list(fields, base, filled, note), note "" or the text for the user.
+prefiltered_pick <- function(choice, datasets, fields, base = NULL, filled = character()) {
+  base <- if (is.null(base)) list(snvs_tsv = "", svs_tsv = "") else base
+  for (f in c("snvs_tsv", "svs_tsv")) {
+    if (!fields[[f]] %in% filled) base[[f]] <- fields[[f]]
+  }
+  if (identical(choice, PREFILTERED_CONFIG_CHOICE)) {
+    return(list(fields = base, base = base, filled = filled, note = ""))
+  }
+  ds <- datasets[datasets$dir == choice, ]
+  if (nrow(ds) != 1) stop("Not a scanned prefiltered dataset: ", choice)
+  field_label <- c(snvs_tsv = "SNVs & Indels TSV", svs_tsv = "SVs TSV")
+  notes <- character()
+  for (f in c("snvs_tsv", "svs_tsv")) {
+    if (!is.na(ds[[f]][1])) {
+      fields[[f]] <- ds[[f]][1]
+      filled <- union(filled, fields[[f]])
+    } else {
+      fields[[f]] <- base[[f]]
+      file <- PIPELINE_OUTPUT_FILES[[if (f == "snvs_tsv") "snv" else "sv"]]
+      notes <- c(notes, if (nzchar(base[[f]])) {
+        sprintf("'%s' has no %s, so %s is back to %s.", ds$name[1], file, field_label[[f]], base[[f]])
+      } else {
+        sprintf("'%s' has no %s, so %s is empty.", ds$name[1], file, field_label[[f]])
+      })
+    }
+  }
+  list(fields = fields, base = base, filled = filled, note = paste(notes, collapse = " "))
+}
