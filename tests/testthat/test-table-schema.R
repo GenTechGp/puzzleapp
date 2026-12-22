@@ -177,6 +177,46 @@ test_that("per-sample columns are type-checked under their base declaration", {
 })
 
 # =============================================================================
+# check_data() — a column with no values gets the schema's type. fread reads an
+# all-"NA" column as logical, so without this a prefiltered dataset (a
+# run_pipeline() output) holds other types than the full table it came from.
+# =============================================================================
+
+empty_type_schema <- function() {
+  schema_of(name = c("ID", "GENE_SYMBOL", "POS", "AF", "AD"), has_suffix = c(0, 0, 0, 0, 1),
+            default_type = c("string", "string", "integer", "float", "integer"))
+}
+
+test_that("an all-missing logical column gets the schema's type, still reported as empty", {
+  d <- data.table(ID = c("a", "b"), GENE_SYMBOL = NA, POS = NA, AF = NA, AD_1 = NA, AD_2 = 3:4)
+  expect_no_warning(out <- check_output("t", d, empty_type_schema()))
+  expect_identical(lapply(d, class)[c("GENE_SYMBOL", "POS", "AF", "AD_1")],
+                   list(GENE_SYMBOL = "character", POS = "integer", AF = "numeric", AD_1 = "integer"))
+  expect_true(all(is.na(d$GENE_SYMBOL)) && all(is.na(d$POS)) && all(is.na(d$AF)) && all(is.na(d$AD_1)))
+  expect_identical(d$AD_2, 3:4)
+  expect_true(any(grepl("Columns empty \\(all values missing\\): 4", out)))
+  expect_false(any(grepl("has type", out)))
+})
+
+test_that("a 0-row table (a header-only TSV) gets the schema's types", {
+  # fread gives every column of a header-only file as logical
+  d <- data.table(ID = logical(), GENE_SYMBOL = logical(), POS = logical(), AF = logical(), AD_1 = logical())
+  res <- quiet_check("t", d, empty_type_schema())
+  expect_identical(vapply(res, function(x) class(x)[1], ""),
+                   c(ID = "character", GENE_SYMBOL = "character", POS = "integer", AF = "numeric", AD_1 = "integer"))
+  expect_identical(nrow(res), 0L)
+})
+
+test_that("a logical column with values keeps them, and a typed empty column is not replaced", {
+  d <- data.table(ID = c("a", "b"), GENE_SYMBOL = c(TRUE, NA), POS = NA_integer_, AF = 0.1, AD_1 = 1:2)
+  pos_before <- address(d$POS)
+  out <- check_output("t", d, empty_type_schema())
+  expect_identical(d$GENE_SYMBOL, c(TRUE, NA))
+  expect_true(any(grepl("GENE_SYMBOL.*has type 'logical'.*expected 'string'", out)))
+  expect_identical(address(d$POS), pos_before)
+})
+
+# =============================================================================
 # ensure_sample_columns() — FORMAT fields declared required = FALSE may be
 # absent from a VCF; the output must keep its shape rather than fail.
 # =============================================================================

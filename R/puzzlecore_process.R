@@ -31,6 +31,11 @@ add_extra_columns <- function(dt, snv = TRUE) {
 # without the columns; re-running run_preprocess() adds them.
 OPTIONAL_SUFFIX_BASES <- c("PS")
 
+# The NA of a table_schema default_type (integer, float, string)
+schema_na <- function(dtype) {
+  if (dtype == "integer") NA_integer_ else if (dtype == "float") NA_real_ else NA_character_
+}
+
 check_data <- function(label, data, table_schema) {
   table_schema[, has_suffix := as.integer(has_suffix)]
   orig_names <- names(data)
@@ -40,12 +45,10 @@ check_data <- function(label, data, table_schema) {
   missing_fixed <- setdiff(fixed_names, orig_names)
   if (length(missing_fixed)) {
     for (nm in missing_fixed) {
-      dtype <- table_schema[name == nm, default_type][1]
       # An invented column holds no data, so use a typed NA rather than 0: for a
       # distance or a coordinate 0 is a real value and would be read as one.
       # Matches the NA_* placeholders treat_svlog() uses for its own columns.
-      val <- if (dtype == "integer") NA_integer_ else if (dtype == "float") NA_real_ else NA_character_
-      data[, (nm) := val]
+      data[, (nm) := schema_na(table_schema[name == nm, default_type][1])]
     }
   }
 
@@ -102,7 +105,11 @@ check_data <- function(label, data, table_schema) {
                 paste(absent_optional, collapse = ", ")))
   }
 
-  # check if column data types match the schema; if not report; no conversion done here
+  # Report columns whose type does not match the schema (no conversion), and
+  # give a column with no values the schema's type: fread reads an all-missing
+  # column as logical, so a prefiltered dataset (a run_pipeline() output, where
+  # a column can be empty in the rows kept) would otherwise hold another type
+  # than the full table, and a 0-row table would have no character GENE_SYMBOL.
   empty_cols <- character(0)
   type_msgs  <- character(0)
   for (nm in names(data)) {
@@ -110,9 +117,13 @@ check_data <- function(label, data, table_schema) {
     schema_name <- if (nm %in% fixed_names) nm else sub("_[0-9]+$", "", nm)
     expected_type <- table_schema[name == schema_name, default_type]
     if (length(expected_type) == 0) next  # skip columns not in schema
-    # An all-missing column is absent data, not a type error: fread reads it as
-    # logical whatever the declared type, so report it separately. Placeholders
-    # added above are empty by construction and already reported.
+    # A whole-length value, as := with a single NA keeps the column logical
+    if (is.logical(data[[nm]]) && all(is.na(data[[nm]]))) {
+      data.table::set(data, j = nm, value = rep(schema_na(expected_type[1]), nrow(data)))
+    }
+    # An all-missing column is absent data, not a type error, so report it
+    # separately. Placeholders added above are empty by construction and
+    # already reported.
     if (nrow(data) > 0 && !nm %in% missing_fixed && all(is.na(data[[nm]]))) {
       empty_cols <- c(empty_cols, nm)
       next
