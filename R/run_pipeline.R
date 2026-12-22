@@ -12,7 +12,9 @@
 #'
 #' @param config_yaml Path to pipeline YAML (see pipeline_samples.yml schema)
 #' @param filter_table Path to the two-column filters file (Key<TAB>Value)
-#' @param output_dir Directory to write outputs (default: "pipeline_output")
+#' @param output_dir Directory to write outputs, `filtered_snv.tsv` and
+#'   `filtered_sv.tsv` (default: "pipeline_output"). The web app can load such
+#'   a folder as a prefiltered dataset (Home tab, `paths: prefiltered_dir`).
 #' @param nthreads Integer threads used for fread (default: 4)
 #' @param verbose Logical for progress messages (default: TRUE)
 #' @return Invisibly returns a list: list(snv_result = data.table|NULL, sv_result = data.table|NULL)

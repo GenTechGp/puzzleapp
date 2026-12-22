@@ -296,9 +296,42 @@ run_pipeline(
 
 - config_yaml: Path to the pipeline YAML (e.g., tests/configs/sample.yaml).
 - filter_table: Path to the two‑column filters file (e.g., tests/filters/*).
-- output_dir: Directory to write outputs (default: "pipeline_output").
+- output_dir: Directory to write outputs, `filtered_snv.tsv` and `filtered_sv.tsv` (default: "pipeline_output"). The web app can load such a folder as a [prefiltered dataset](#prefiltered-datasets).
 - nthreads: Number of threads for reading/processing (default: 4).
 - verbose: Whether to print progress messages (default: TRUE).
+
+## Prefiltered datasets
+
+A large SNV table can take a minute to load in the web app. To review a smaller one, load a prefiltered dataset in place of the config's TSVs: a folder holding the files `run_pipeline()` writes, `filtered_snv.tsv` and/or `filtered_sv.tsv`. You may cut them further by hand, as long as you keep the file names, the header line and the tab-separated columns.
+
+Keep one folder per dataset in a parent folder:
+
+```
+prefiltered/                     <- paths: prefiltered_dir
+├── dominant_permissive/         <- run_pipeline(..., output_dir = "prefiltered/dominant_permissive")
+│   ├── filtered_snv.tsv
+│   └── filtered_sv.tsv
+└── clinvar_cut/                 <- cut further by hand: same file names, header kept
+    └── filtered_snv.tsv
+```
+
+On the Home tab, type the parent folder into "Prefiltered datasets folder" and click Scan, or set it in the config YAML (Load yml then fills the box and scans it):
+
+```yaml
+paths:
+  snvs_tsv: /path/to/case_snv.tsv          # the full tables
+  svs_tsv:  /path/to/case_sv.tsv
+  prefiltered_dir: /path/to/prefiltered    # optional; read by the web app only
+```
+
+The "Prefiltered dataset" dropdown lists the datasets, newest first, with their file sizes. Picking one fills the SNVs & Indels TSV and SVs TSV fields; then click Load Data. Notes:
+
+- A dataset without one of the files leaves that field at its path from before, with a warning. A file of 1 byte or less counts as missing: `run_pipeline()` writes an empty line for a table it had no input for.
+- "(TSVs from the config file)" puts back the paths from before picking a dataset.
+- Filters in the app work on the dataset's rows only, so they can narrow its cut but not undo it. Compound heterozygous pairs are found among the dataset's rows.
+- Sessions saved on the full data and on a prefiltered dataset share one list per proband. When a session saved on the full data is loaded onto a dataset, flags on variants the dataset does not hold are reported as not found; they are kept and written back when the session is saved again.
+- Save to yml writes the full-data TSV paths (from before picking a dataset) and `prefiltered_dir`, not the dataset's files; its dialog says so.
+- Scan and the dropdown are switched off once data is loaded, like Load Data.
 
 
 ## Preprocessing

@@ -17,7 +17,9 @@ run_pipeline(
 
 \item{filter_table}{Path to the two-column filters file (Key\if{html}{\out{<TAB>}}Value)}
 
-\item{output_dir}{Directory to write outputs (default: "pipeline_output")}
+\item{output_dir}{Directory to write outputs, \code{filtered_snv.tsv} and
+\code{filtered_sv.tsv} (default: "pipeline_output"). The web app can load such
+a folder as a prefiltered dataset (Home tab, \code{paths: prefiltered_dir}).}
 
 \item{nthreads}{Integer threads used for fread (default: 4)}
 
