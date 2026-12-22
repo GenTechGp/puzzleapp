@@ -75,6 +75,10 @@ COPY docker/entrypoint.R /usr/local/bin/puzzleapp-entrypoint.R
 # Override: docker run -e R_VSIZE=..., or SINGULARITYENV_R_VSIZE=...
 ENV R_VSIZE=8G R_NSIZE=40M
 
+# Time zone from /etc/localtime: the host's under Singularity, UTC in Docker.
+# Override: docker run -e TZ=..., or SINGULARITYENV_TZ=...
+ENV TZ=:/etc/localtime
+
 EXPOSE 8888
 WORKDIR /data
 ENTRYPOINT ["Rscript", "/usr/local/bin/puzzleapp-entrypoint.R"]

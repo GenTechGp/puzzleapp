@@ -151,6 +151,12 @@ change them with the `SINGULARITYENV_` prefix, e.g.
 (Docker: `docker run -e R_VSIZE=12G ...`). Every tab that loads data needs its
 own memory, so raise `-l mem` for several.
 
+Times in the app (logs, file dates in the Prefiltered dataset dropdown) are in
+the host's time zone: the image reads the zone from `/etc/localtime`, which
+Singularity binds from the host. Set another with `SINGULARITYENV_TZ`, e.g.
+`SINGULARITYENV_TZ=Australia/Perth`. Docker shows UTC unless you pass
+`-e TZ=Australia/Sydney`.
+
 ARE Virtual Desktop and RStudio sessions run inside a container that cannot
 start Singularity, so use the batch job above.
 
