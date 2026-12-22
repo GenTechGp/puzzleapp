@@ -148,6 +148,11 @@ home_server <- function(id, shared_store, shared_rx) {
         if (!is.null(config$paths$work_dir) && nzchar(config$paths$work_dir)) {
           shiny::updateTextInput(session, "work_dir", value = config$paths$work_dir)
         }
+        # the folder of prefiltered datasets: filled and scanned, so the dropdown is ready
+        if (!is.null(config$paths$prefiltered_dir) && nzchar(trimws(config$paths$prefiltered_dir))) {
+          shiny::updateTextInput(session, "prefiltered_dir", value = config$paths$prefiltered_dir)
+          scan_prefiltered(config$paths$prefiltered_dir)
+        }
         if (!is.null(config$paths$genome) && nzchar(config$paths$genome)) {
           log_info(paste("Setting IGV genome from YAML config:", config$paths$genome))
           shiny::updateTextInput(session, "igv_genome", value = config$paths$genome)
@@ -162,8 +167,8 @@ home_server <- function(id, shared_store, shared_rx) {
     # Prefiltered datasets: Scan lists the run_pipeline() output folders in the
     # typed folder; picking one fills the TSV fields (Load Data then reads them)
     prefiltered <- shiny::reactiveValues(datasets = NULL, base = NULL, filled = character())
-    shiny::observeEvent(input$scan_prefiltered, {
-      folder <- input$prefiltered_dir
+    # Lists folder's datasets in the dropdown (Scan, or Load yml's paths$prefiltered_dir)
+    scan_prefiltered <- function(folder) {
       found <- tryCatch(scan_prefiltered_datasets(folder), error = function(e) {
         notify(conditionMessage(e), type = "error")
         NULL
@@ -179,7 +184,8 @@ home_server <- function(id, shared_store, shared_rx) {
         notify(sprintf("No prefiltered datasets in %s: no folder there holds %s or %s.", trimws(folder),
                        PIPELINE_OUTPUT_FILES[["snv"]], PIPELINE_OUTPUT_FILES[["sv"]]), type = "warning")
       }
-    })
+    }
+    shiny::observeEvent(input$scan_prefiltered, scan_prefiltered(input$prefiltered_dir))
     shiny::observeEvent(input$prefiltered_dataset, ignoreInit = TRUE, {
       choice <- input$prefiltered_dataset
       if (!nzchar(choice)) return()
@@ -529,9 +535,13 @@ home_server <- function(id, shared_store, shared_rx) {
 
     observeEvent(input$save_yml, {
       # Show save dialog
+      # with a prefiltered dataset picked, the YAML keeps the full-data TSVs
+      note <- prefiltered_save_note(list(snvs_tsv = input$snvs_tsv, svs_tsv = input$svs_tsv),
+                                    prefiltered$base, prefiltered$filled, input$prefiltered_dir)
       shiny::showModal(shiny::modalDialog(
         title = "Save Configuration YAML",
         shiny::textInput(ns("yml_save_path"), "YAML file path:", placeholder = "e.g., config.yml", width = "100%"),
+        if (nzchar(note)) shiny::helpText(note),
         footer = tagList(
           shiny::modalButton("Cancel"),
           shiny::actionButton(ns("confirm_save_yml"), "Save", class = "btn-primary")
@@ -563,13 +573,17 @@ home_server <- function(id, shared_store, shared_rx) {
         }
         return()
       }
+      # the full-data TSVs, not a picked prefiltered dataset's (prefiltered_dir leads back to it)
+      tsvs <- prefiltered_full_paths(list(snvs_tsv = input$snvs_tsv, svs_tsv = input$svs_tsv),
+                                     prefiltered$base, prefiltered$filled)
       config <- list(
         samples = samples,
         paths = list(
           snvs_vcf = input$snvs_vcf,
-          snvs_tsv = input$snvs_tsv,
+          snvs_tsv = tsvs$snvs_tsv,
           svs_vcf  = input$svs_vcf,
-          svs_tsv  = input$svs_tsv
+          svs_tsv  = tsvs$svs_tsv,
+          prefiltered_dir = trimws(input$prefiltered_dir %||% "")
         ),
         dependencies = list(
           panel_app = input$panel_app,
@@ -611,7 +625,9 @@ home_server <- function(id, shared_store, shared_rx) {
         paste0("  snvs_vcf: ", yaml_quote(config$paths$snvs_vcf)),
         paste0("  snvs_tsv: ", yaml_quote(config$paths$snvs_tsv)),
         paste0("  svs_vcf: ",  yaml_quote(config$paths$svs_vcf)),
-        paste0("  svs_tsv: ",  yaml_quote(config$paths$svs_tsv))
+        paste0("  svs_tsv: ",  yaml_quote(config$paths$svs_tsv)),
+        # optional: written only when set
+        if (nzchar(config$paths$prefiltered_dir)) paste0("  prefiltered_dir: ", yaml_quote(config$paths$prefiltered_dir))
       )
       ## dependencies
       yml_lines <- c(

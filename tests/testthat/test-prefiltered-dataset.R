@@ -247,11 +247,13 @@ test_that("a choice that is not a scanned dataset stops", {
 # selected, placeholder) for the dropdown) and h$browser() sets the TSV fields
 # to the values sent, as the browser would. h$notes() returns the
 # notifications ("type: text") and h$toggles() the shinyjs enable/disable
-# calls ("on:id" / "off:id") since their last call.
+# calls ("on:id" / "off:id") since their last call; h$modal() the HTML of the
+# last dialog shown.
 with_home_module <- function(steps) {
   sent <- list()
   notes <- character()
   toggles <- character()
+  modal <- NULL
   local_mocked_bindings(
     enable = function(id, ...) toggles <<- c(toggles, paste0("on:", id)),
     disable = function(id, ...) toggles <<- c(toggles, paste0("off:", id)),
@@ -265,6 +267,7 @@ with_home_module <- function(steps) {
                                     options = list(), server = FALSE) {
       sent[[inputId]] <<- list(choices = choices, selected = selected, placeholder = options$placeholder)
     },
+    showModal = function(ui, session = NULL) modal <<- as.character(ui),
     .package = "shiny"
   )
   local_mocked_bindings(
@@ -279,7 +282,8 @@ with_home_module <- function(steps) {
         sent = function(id) sent[[id]],
         browser = function() session$setInputs(snvs_tsv = sent$snvs_tsv, svs_tsv = sent$svs_tsv),
         notes = function() { out <- notes; notes <<- character(); out },
-        toggles = function() { out <- toggles; toggles <<- character(); out }
+        toggles = function() { out <- toggles; toggles <<- character(); out },
+        modal = function() modal
       )
       session$flushReact()
       steps(session, h)
@@ -356,4 +360,119 @@ test_that("Scan and the dropdown are off while Load Data runs, and back on when 
                                     paste0("on:", c("load_data", "scan_prefiltered", "prefiltered_dataset"))))
     expect_identical(h$notes(), "error: No data files specified to load.")
   })
+})
+
+# =============================================================================
+# The config: paths$prefiltered_dir, read by Load yml and written by Save to yml
+# =============================================================================
+
+# A singleton config YAML in dir, with paths$prefiltered_dir when given
+write_home_yaml <- function(dir, prefiltered_dir = NULL) {
+  path <- file.path(dir, "case.yaml")
+  yaml::write_yaml(list(
+    samples = list(list(sample_id = "P1", kinship = "proband", status = "affected", sex = "male", code = 1L)),
+    paths = c(list(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/cfg/sv.tsv"),
+              if (!is.null(prefiltered_dir)) list(prefiltered_dir = prefiltered_dir))), path)
+  path
+}
+load_yml <- function(session, path) {
+  session$setInputs(load_local_db = FALSE, yml_path = path)
+  session$setInputs(load_yml = (session$input$load_yml %||% 0) + 1)
+}
+
+test_that("Load yml fills the folder box from paths$prefiltered_dir and scans it", {
+  root <- home_datasets(withr::local_tempdir())
+  yml <- write_home_yaml(withr::local_tempdir(), prefiltered_dir = root)
+  with_home_module(function(session, h) {
+    load_yml(session, yml)
+    expect_identical(h$sent("prefiltered_dir"), root)
+    expect_identical(h$sent("prefiltered_dataset")$choices, prefiltered_dataset_choices(scan_prefiltered_datasets(root)))
+    expect_identical(h$notes(), character())
+  })
+})
+
+test_that("Load yml without paths$prefiltered_dir leaves the folder box and dropdown alone", {
+  yml <- write_home_yaml(withr::local_tempdir())
+  with_home_module(function(session, h) {
+    load_yml(session, yml)
+    expect_identical(h$sent("snvs_tsv"), "/cfg/snv.tsv")
+    expect_null(h$sent("prefiltered_dir"))
+    expect_null(h$sent("prefiltered_dataset"))
+  })
+})
+
+test_that("Load yml with a missing paths$prefiltered_dir fills the box and says the folder is not found", {
+  missing <- file.path(withr::local_tempdir(), "gone")
+  yml <- write_home_yaml(withr::local_tempdir(), prefiltered_dir = missing)
+  with_home_module(function(session, h) {
+    load_yml(session, yml)
+    expect_identical(h$sent("prefiltered_dir"), missing)
+    expect_identical(h$notes(), paste("error: Folder not found:", missing))
+  })
+})
+
+# Save to yml as the dialog does it: Save to yml (the dialog), then its Save
+# button with path. The pedigree is a singleton; tsvs: the TSV fields (NULL:
+# leave them as they are)
+save_yml <- function(session, path, folder, tsvs = list(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/cfg/sv.tsv")) {
+  session$setInputs(num_individuals = 1, sample_id_1 = "P1", kinship_1 = "proband", status_1 = "affected",
+                    sex_1 = "male", code_1 = 1, bam_1 = "", coverage_1 = "", snvs_vcf = "", svs_vcf = "",
+                    panel_app = "", phenotype_data = "", prefiltered_dir = folder)
+  if (!is.null(tsvs)) session$setInputs(snvs_tsv = tsvs$snvs_tsv, svs_tsv = tsvs$svs_tsv)
+  session$setInputs(save_yml = (session$input$save_yml %||% 0) + 1)
+  session$setInputs(yml_save_path = path)
+  session$setInputs(confirm_save_yml = (session$input$confirm_save_yml %||% 0) + 1)
+}
+
+test_that("Save to yml writes paths$prefiltered_dir when set, leaves it out when blank, and Load yml reads it back", {
+  root <- home_datasets(withr::local_tempdir())
+  out <- withr::local_tempdir()
+  with_home_module(function(session, h) {
+    save_yml(session, file.path(out, "with.yaml"), paste0(" ", root, " "))
+    save_yml(session, file.path(out, "without.yaml"), "  ")
+    expect_identical(yaml::read_yaml(file.path(out, "with.yaml"))$paths$prefiltered_dir, root)
+    expect_false("prefiltered_dir" %in% names(yaml::read_yaml(file.path(out, "without.yaml"))$paths))
+    h$notes()
+    load_yml(session, file.path(out, "with.yaml"))
+    expect_identical(h$sent("prefiltered_dir"), root)
+    expect_identical(h$sent("prefiltered_dataset")$choices, prefiltered_dataset_choices(scan_prefiltered_datasets(root)))
+  })
+})
+
+test_that("with a dataset picked, Save to yml writes the full-data TSVs and its dialog says so", {
+  root <- home_datasets(withr::local_tempdir())
+  out <- withr::local_tempdir()
+  with_home_module(function(session, h) {
+    save_yml(session, file.path(out, "plain.yaml"), root)
+    expect_false(grepl("prefiltered dataset is picked", h$modal(), fixed = TRUE))
+
+    session$setInputs(scan_prefiltered = 1)
+    session$setInputs(prefiltered_dataset = file.path(root, "both"))
+    h$browser()
+    save_yml(session, file.path(out, "picked.yaml"), root, tsvs = NULL)
+    expect_true(grepl(paste("A prefiltered dataset is picked: the YAML gets the full-data paths from before it was picked",
+                            "(SNVs &amp; Indels TSV: /cfg/snv.tsv; SVs TSV: /cfg/sv.tsv). Its folder is saved as prefiltered_dir"),
+                      h$modal(), fixed = TRUE))
+    saved <- yaml::read_yaml(file.path(out, "picked.yaml"))$paths
+    expect_identical(c(saved$snvs_tsv, saved$svs_tsv, saved$prefiltered_dir), c("/cfg/snv.tsv", "/cfg/sv.tsv", root))
+  })
+})
+
+test_that("the full-data paths: a field a pick filled gives its path from before, any other its own", {
+  fields <- list(snvs_tsv = "/p/a/filtered_snv.tsv", svs_tsv = "/typed/sv.tsv")
+  filled <- c("/p/a/filtered_snv.tsv", "/p/a/filtered_sv.tsv")
+  base <- list(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/cfg/sv.tsv")
+  expect_identical(prefiltered_full_paths(fields, base, filled), list(snvs_tsv = "/cfg/snv.tsv", svs_tsv = "/typed/sv.tsv"))
+  expect_identical(prefiltered_full_paths(fields), fields)
+  expect_identical(prefiltered_full_paths(fields, NULL, filled)$snvs_tsv, "")
+})
+
+test_that("the save note names only the fields swapped for full-data paths, and the folder when set", {
+  filled <- c("/p/a/filtered_snv.tsv")
+  base <- list(snvs_tsv = "", svs_tsv = "/cfg/sv.tsv")
+  fields <- list(snvs_tsv = "/p/a/filtered_snv.tsv", svs_tsv = "/cfg/sv.tsv")
+  expect_identical(prefiltered_save_note(fields, base, filled),
+                   "A prefiltered dataset is picked: the YAML gets the full-data paths from before it was picked (SNVs & Indels TSV: (empty)).")
+  expect_match(prefiltered_save_note(fields, base, filled, folder = "/p"), "Its folder is saved as prefiltered_dir, to pick it again after Load yml\\.$")
+  expect_identical(prefiltered_save_note(list(snvs_tsv = "/x", svs_tsv = "/y"), base, filled, folder = "/p"), "")
 })

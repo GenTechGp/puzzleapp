@@ -76,10 +76,7 @@ prefiltered_dataset_choices <- function(datasets) {
 # goes back to its base. The config entry puts both bases back.
 # Returns list(fields, base, filled, note), note "" or the text for the user.
 prefiltered_pick <- function(choice, datasets, fields, base = NULL, filled = character()) {
-  base <- if (is.null(base)) list(snvs_tsv = "", svs_tsv = "") else base
-  for (f in c("snvs_tsv", "svs_tsv")) {
-    if (!fields[[f]] %in% filled) base[[f]] <- fields[[f]]
-  }
+  base <- prefiltered_full_paths(fields, base, filled)
   if (identical(choice, PREFILTERED_CONFIG_CHOICE)) {
     return(list(fields = base, base = base, filled = filled, note = ""))
   }
@@ -102,4 +99,31 @@ prefiltered_pick <- function(choice, datasets, fields, base = NULL, filled = cha
     }
   }
   list(fields = fields, base = base, filled = filled, note = paste(notes, collapse = " "))
+}
+
+# The SNV and SV TSV fields' full-data paths: a field holding a path a pick put
+# there (filled) gives its path from before (base; "" when none), any other
+# value is its own. What Save to yml writes for them.
+prefiltered_full_paths <- function(fields, base = NULL, filled = character()) {
+  out <- list(snvs_tsv = "", svs_tsv = "")
+  for (f in names(out)) {
+    out[[f]] <- if (fields[[f]] %in% filled) base[[f]] %||% "" else fields[[f]]
+  }
+  out
+}
+
+# For the Save to yml dialog: "" when the fields hold no prefiltered dataset's
+# file, else which full-data paths the YAML gets in their place (and that the
+# folder box, when set, is saved as prefiltered_dir)
+prefiltered_save_note <- function(fields, base = NULL, filled = character(), folder = "") {
+  full <- prefiltered_full_paths(fields, base, filled)
+  field_label <- c(snvs_tsv = "SNVs & Indels TSV", svs_tsv = "SVs TSV")
+  swapped <- names(full)[vapply(names(full), function(f) !identical(full[[f]], fields[[f]]), logical(1))]
+  if (length(swapped) == 0) return("")
+  paths <- vapply(swapped, function(f) {
+    sprintf("%s: %s", field_label[[f]], if (nzchar(full[[f]])) full[[f]] else "(empty)")
+  }, character(1))
+  paste0(sprintf("A prefiltered dataset is picked: the YAML gets the full-data paths from before it was picked (%s).",
+                 paste(paths, collapse = "; ")),
+         if (nzchar(trimws(folder %||% ""))) " Its folder is saved as prefiltered_dir, to pick it again after Load yml." else "")
 }
