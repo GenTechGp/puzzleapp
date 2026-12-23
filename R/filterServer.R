@@ -158,10 +158,12 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
       loaded <- load_session_data(input, input$available_sessions, sessions_dir(), snvs_data, svs_data, vep_consequences = shared_store$vep_consequences)
       if (!is.null(loaded)) {
+        source <- sprintf("Session '%s'", input$available_sessions)
         # Shown and applied: Reset all's values, then the session's
         params <- with_reset("Reset_all", loaded$filters)
         restore_filter_inputs(params)
-        notify_unknown_panel_lists(loaded$filters, sprintf("Session '%s'", input$available_sessions))
+        notify_unknown_panel_lists(loaded$filters, source)
+        notify_filter_keys(loaded$filters, source, show_error = FALSE)  # the load's Apply shows a parse error
         plan <- session_apply_plan(loaded$filters, params)
         notify_session_provenance(input$available_sessions, file.path(sessions_dir(), input$available_sessions), shared_store,
                                   applied_hash = plan$hash, note = filled_settings_note(plan$filled))
@@ -266,9 +268,11 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     # left out as on screen. list(table, filters, hash, filled), filled: the
     # settings the session's filters.tsv (file_params) leaves out that change
     # the filter (session_filled_settings()). NULL, with a message, if unreadable.
+    # Its parses are quiet: the load showed the file's key warnings once.
     session_apply_plan <- function(file_params, params) {
-      parse <- function(p) puzzlecore_parse_filter_table(filter_table_of(p, shared_store$panel_app_genes),
-                                                         vep_consequences = shared_store$vep_consequences)
+      parse <- function(p) quiet_filter_key_warnings(
+        puzzlecore_parse_filter_table(filter_table_of(p, shared_store$panel_app_genes),
+                                      vep_consequences = shared_store$vep_consequences))
       try_notify({
         filters <- parse(params)
         hash <- resolved_filter_hash(filters)
@@ -328,9 +332,11 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       SV  = list(levels = "sv_consequence", ticks = "sv_conseq_checkboxes", unchecked = user_unchecked_sv)
     )
 
-    # A filter's values over a Reset filter's, so each input is updated once
+    # A filter's values over a Reset filter's, so each input is updated once. Its
+    # deprecated keys go under their current names first, so their values
+    # replace Reset's, as run_pipeline() reads them.
     with_reset <- function(reset_name, params) {
-      modifyList(filters_state$all[[reset_name]] %||% list(), params %||% list())
+      modifyList(filters_state$all[[reset_name]] %||% list(), rename_deprecated_filter_keys(params %||% list()))
     }
 
     # Puts the values of a session or pre-saved filter in the inputs. Its impact
@@ -453,6 +459,20 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       text <- paste(c(paste0(source, ":"), msgs, "They were not selected, so Apply will run without them."), collapse = " ")
       log_warn(sprintf("[filtServer] %s", text))
       notify(text, type = "warning", duration = NULL)
+    }
+
+    # Reports the unknown, renamed and retired keys of a session's or saved
+    # filter's own file (params as read, before with_reset()), with source as
+    # above. show_error: also show a parse error, prefixed with source; a session
+    # load leaves it to its Apply, which shows it anyway.
+    notify_filter_keys <- function(params, source, show_error) {
+      tryCatch(parse_filter_notify_keys(params, source), error = function(e) {
+        if (!show_error) return()
+        text <- sprintf("%s: %s", source, conditionMessage(e))
+        log_warn(sprintf("[filtServer] %s", text))
+        notify(text, type = "error", duration = NULL)
+      })
+      invisible()
     }
 
     # Helper: case-insensitive setdiff for gene symbols (preserves original casing of x)
@@ -631,8 +651,10 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
       }
       log_info(sprintf("[filtServer] Applying pre-saved filter '%s'", selected_filter))
       filter_params <- filters_state$all[[selected_filter]]
+      source <- sprintf("Filter '%s'", selected_filter)
       restore_filter_inputs(with_reset("Reset_SNV_SV", filter_params))
-      notify_unknown_panel_lists(filter_params, sprintf("Filter '%s'", selected_filter))
+      notify_unknown_panel_lists(filter_params, source)
+      notify_filter_keys(filter_params, source, show_error = TRUE)  # nothing is applied here to show it
       if (length(filter_params[["HPO_Terms"]]) > 0) {
         phenos(c(filter_params[["HPO_Terms"]]))
       }

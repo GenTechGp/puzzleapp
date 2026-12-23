@@ -230,13 +230,12 @@ update_filters_params <- function(search_params, session) {
     "PolyPhen" = list(
       snv = list(func = updateSelectInput, id = "polyphen", selected = TRUE)
     ),
+    # The old SV spellings of these keys (DEPRECATED_FILTER_KEYS) arrive renamed (with_reset())
     "gnomADv4 AF" = list(
-      snv = list(func = updateSelectInput, id = "af", selected = TRUE, as_numeric = FALSE),
-      sv  = list(func = updateSelectInput, id = "sv_af", selected = TRUE, as_numeric = FALSE)
+      snv = list(func = updateSelectInput, id = "af", selected = TRUE, as_numeric = FALSE)
     ),
     "gnomADv4_AF" = list(
-      snv = list(func = updateSelectInput, id = "af", selected = TRUE, as_numeric = FALSE),
-      sv  = list(func = updateSelectInput, id = "sv_af", selected = TRUE, as_numeric = FALSE)  # deprecated SV key
+      snv = list(func = updateSelectInput, id = "af", selected = TRUE, as_numeric = FALSE)
     ),
     "SVlog_gnomAD_AF" = list(
       sv  = list(func = updateSelectInput, id = "sv_af", selected = TRUE, as_numeric = FALSE)

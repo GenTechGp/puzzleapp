@@ -3,9 +3,11 @@
 # Provenance never blocks saving, loading or filtering: failures are logged.
 
 # provenance_filter() of a filter table (path or key/value table) on the loaded
-# data, with the allele table worked out as headless runs do.
+# data, with the allele table worked out as headless runs do. Quiet about the
+# file's keys: the session load reports them (parse_filter_notify_keys()).
 session_filter_fingerprint <- function(filter_table, shared_store) {
-  filters <- puzzlecore_parse_filter_table(filter_table, vep_consequences = shared_store$vep_consequences)
+  filters <- quiet_filter_key_warnings(
+    puzzlecore_parse_filter_table(filter_table, vep_consequences = shared_store$vep_consequences))
   sf <- filters$snv_filters
   allele_tab <- puzzlecore_allele_counts_table(shared_store$samples, sf$inheritance_filter, sf$custom_allele_counts)
   provenance_filter(filters, shared_store$panel_app_genes, allele_tab)
@@ -17,7 +19,9 @@ session_filter_fingerprint <- function(filter_table, shared_store) {
 # when the file's own filter is the applied one. run_pipeline() leaves those
 # settings unset. file_params/reset_params: key = value lists; parse: such a
 # list -> parsed filter; applied_hash: resolved_filter_hash() of what was applied.
+# A deprecated key in file_params counts as setting its current key.
 session_filled_settings <- function(file_params, reset_params, parse, applied_hash) {
+  file_params <- rename_deprecated_filter_keys(file_params)
   base <- resolved_filter_hash(parse(file_params))
   if (identical(base, applied_hash)) return(character(0))
   set <- function(v) length(v) > 0 && !is.na(v[1]) && nzchar(v[1])

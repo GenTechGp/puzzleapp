@@ -79,11 +79,12 @@ rawFilterServer <- function(id, shared_store, shared_rx) {
       raw_filter_apply(filter_table = dt)
     })
 
-    # Filters with the table as edited, as the Filter tab's Apply does (apply_filter_table())
+    # Filters with the table as edited, as the Filter tab's Apply does (apply_filter_table()).
+    # Unknown, renamed and retired keys are reported, and Apply still filters.
     raw_filter_apply <- function(filter_table) {
       cat("[rawFilterServer] Apply filters clicked\n")
       if (!filter_data_loaded(shared_store)) return()
-      filters <- try_notify(puzzlecore_parse_filter_table(filter_table))
+      filters <- try_notify(parse_filter_notify_keys(filter_table, "Raw Filter tab"))
       if (is.null(filters)) return()
       apply_filter_table(filter_table, filters, "raw_filter_tab", context = "rawFilterServer", shared_store, shared_rx)
     }

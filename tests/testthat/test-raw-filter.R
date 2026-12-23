@@ -22,7 +22,7 @@ with_raw_filter_module <- function(params, steps, original_data = NULL) {
   messages <- list()
   local_mocked_bindings(
     puzzlecore_variant_filter = function(snv_data, sv_data, snv_filters, sv_filters, allele_tab, ...) {
-      filtered[[length(filtered) + 1]] <<- list(snv_filters = snv_filters, allele_tab = allele_tab)
+      filtered[[length(filtered) + 1]] <<- list(snv_filters = snv_filters, sv_filters = sv_filters, allele_tab = allele_tab)
       list(snv = snv_data, sv = sv_data)
     },
     notify = function(ui, ..., type = "default") {
@@ -89,4 +89,38 @@ test_that("Apply on the Raw Filter tab with no data loaded says so and filters n
     expect_length(h$filtered(), 0)
     expect_identical(texts(h$messages(), "error"), "No data available to filter. Please load datasets in the Home tab.")
   }, original_data = list(SNV = NULL, SV = NULL))
+})
+
+# The table's own keys are checked as it is parsed for Apply: unknown, renamed
+# and retired keys are each shown once as a warning that stays, and Apply still
+# filters, as run_pipeline() does.
+test_that("Apply on the Raw Filter tab shows the table's key problems and still filters", {
+  params <- list(Inheritance = "Dominant/De Novo", SNV_Revel = "0.5", SNV_REVEL = "0.7",
+                 SV_Inheritance = "Homozygous Recessive", SV_gnomADv4_AF = "0.001")
+  with_raw_filter_module(params, function(session, h) {
+    h$load()
+    h$apply()
+    f <- h$filtered()
+    expect_length(f, 1)
+    expect_identical(f[[1]]$snv_filters$revel_value, 0.7)
+    expect_identical(f[[1]]$sv_filters$svlog_gnomad_af, 0.001)
+    expect_setequal(texts(h$messages(), "warning"), paste0("Raw Filter tab: ", c(
+      "Filter key 'SV_Inheritance' has no effect and was ignored; SVs use the shared 'Inheritance' key.",
+      "Filter key 'SV_gnomADv4_AF' is deprecated; rename it to 'SV_SVlog_gnomAD_AF'.",
+      "Filter key(s) not recognised and ignored: 'SNV_Revel'.")))
+    expect_identical(shiny::isolate(h$store$last_applied$source), "raw_filter_tab")
+  })
+})
+
+test_that("a Raw Filter table that cannot be read shows the error and the key warnings found before it", {
+  params <- list(Inheritance = "Dominant/De Novo", SV_Inheritance = "Homozygous Recessive", SNV_N_Cohort_max = "abc")
+  with_raw_filter_module(params, function(session, h) {
+    h$load()
+    h$apply()
+    expect_length(h$filtered(), 0)
+    m <- h$messages()
+    expect_identical(texts(m, "error"), "Filter key 'SNV_N_Cohort_max' must be a whole number >= 0 (got 'abc').")
+    expect_identical(texts(m, "warning"),
+                     "Raw Filter tab: Filter key 'SV_Inheritance' has no effect and was ignored; SVs use the shared 'Inheritance' key.")
+  })
 })

@@ -732,12 +732,20 @@ RETIRED_FILTER_KEYS <- c(
 # the actual selection). The parser skips them without warning.
 NON_FILTER_KEYS <- c("Label", "PreSaved_Filter", "SNV_Consequence", "SV_Consequence")
 
+# The parser's warnings about filter-table keys (renamed, retired, unknown)
+# carry the class "filter_key_warning", so the GUI can show them as pop-ups
+# (parse_filter_notify_keys()) and quiet their repeats without touching other
+# warnings. Headless runs print them like any warning.
+filter_key_warning <- function(message) {
+  warning(warningCondition(message, class = "filter_key_warning"))
+}
+
 # Rewrite deprecated keys in a filter table (columns key/value) to their
 # current names and drop retired keys, warning once per key found. If the
 # current key is also present, it wins and the old row is dropped.
 resolve_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KEYS, retired = RETIRED_FILTER_KEYS) {
   for (old in intersect(names(retired), dt$key)) {
-    warning(sprintf("Filter key '%s' has no effect and was ignored; %s.", old, retired[[old]]), call. = FALSE)
+    filter_key_warning(sprintf("Filter key '%s' has no effect and was ignored; %s.", old, retired[[old]]))
     dt <- dt[key != old]
   }
   for (current in names(deprecated)) {
@@ -745,10 +753,10 @@ resolve_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KEYS, retired
       old_rows <- which(dt$key == old)
       if (length(old_rows) == 0) next
       if (current %in% dt$key) {
-        warning(sprintf("Filter key '%s' is deprecated and was ignored; '%s' is already set.", old, current), call. = FALSE)
+        filter_key_warning(sprintf("Filter key '%s' is deprecated and was ignored; '%s' is already set.", old, current))
         dt <- dt[-old_rows]
       } else {
-        warning(sprintf("Filter key '%s' is deprecated; rename it to '%s'.", old, current), call. = FALSE)
+        filter_key_warning(sprintf("Filter key '%s' is deprecated; rename it to '%s'.", old, current))
         dt[old_rows, key := current]
       }
     }
@@ -756,13 +764,33 @@ resolve_filter_keys <- function(dt, deprecated = DEPRECATED_FILTER_KEYS, retired
   dt
 }
 
+# A filter as key = value (read_filter_file()) with its deprecated keys under
+# their current names, each in its place. If the current key is also set, it
+# wins and the old entry is dropped, as in resolve_filter_keys(). Silent: a GUI
+# load renames before merging in Reset's values (so the file's value wins) and
+# reports the file's own keys separately (parse_filter_notify_keys()).
+rename_deprecated_filter_keys <- function(params, deprecated = DEPRECATED_FILTER_KEYS) {
+  for (current in names(deprecated)) {
+    for (old in deprecated[[current]]) {
+      old_entries <- which(names(params) == old)
+      if (length(old_entries) == 0) next
+      if (current %in% names(params)) {
+        params <- params[-old_entries]
+      } else {
+        names(params)[old_entries] <- current
+      }
+    }
+  }
+  params
+}
+
 # Warn about filter-table keys the parser never looked up (typos, unsupported
 # keys), so they are not silently ignored.
 warn_unread_filter_keys <- function(keys, read_keys, non_filter = NON_FILTER_KEYS) {
   unread <- setdiff(unique(keys[!is.na(keys) & nzchar(keys)]), c(read_keys, non_filter))
   if (length(unread) > 0) {
-    warning(sprintf("Filter key(s) not recognised and ignored: %s.",
-                    paste0("'", unread, "'", collapse = ", ")), call. = FALSE)
+    filter_key_warning(sprintf("Filter key(s) not recognised and ignored: %s.",
+                               paste0("'", unread, "'", collapse = ", ")))
   }
   invisible(unread)
 }

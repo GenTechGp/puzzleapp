@@ -1,7 +1,39 @@
 # Applying a filter in the GUI: the Filter tab (its Apply button and a session
 # load) and the Raw Filter tab all filter the loaded data through
 # apply_filter_table(), so they show the same messages and record provenance
-# the same way.
+# the same way. A filter read from a file or table (Raw Filter tab, session
+# load, saved-filter pick) also has its keys checked (parse_filter_notify_keys()).
+
+# Parses filter, a filter table or a filter as key = value (read_filter_file()),
+# with puzzlecore_parse_filter_table(), and shows each filter-key warning it
+# gives (unknown, renamed or retired keys) once as a warning that stays until
+# closed, prefixed with source ("Raw Filter tab", "Session 'X'", "Filter 'X'"),
+# and in the log. Returns the parsed filter. A parse error stops as usual,
+# after the warnings raised before it are shown; the caller shows the error.
+parse_filter_notify_keys <- function(filter, source) {
+  table <- if (is.data.frame(filter)) data.table::as.data.table(filter) else filter_table_of(filter, NULL)
+  found <- character(0)
+  on.exit({
+    for (msg in unique(found)) {
+      text <- sprintf("%s: %s", source, msg)
+      log_warn(sprintf("[filter keys] %s", text))
+      notify(text, type = "warning", duration = NULL)
+    }
+  })
+  withCallingHandlers(
+    puzzlecore_parse_filter_table(table),
+    filter_key_warning = function(w) {
+      found <<- c(found, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+}
+
+# Evaluates expr without the filter-key warnings it gives: for the GUI's
+# further parses of a filter whose warnings parse_filter_notify_keys() showed.
+quiet_filter_key_warnings <- function(expr) {
+  withCallingHandlers(expr, filter_key_warning = function(w) invokeRestart("muffleWarning"))
+}
 
 # FALSE, with a message, until all the data an Apply needs is loaded
 filter_data_loaded <- function(shared_store) {

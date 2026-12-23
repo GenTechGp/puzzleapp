@@ -22,11 +22,13 @@ bundled_presets <- function(vep) puzzleapp:::read_search_files(NULL, flag_all = 
 # Reset_all) or by preset (its values over Reset_SNV_SV); updateCheckboxGroupInput()
 # records the checkboxes the module ticks itself; radioButtons() records the Custom
 # allele counts the table is drawn with; puzzlecore_variant_filter() records the
-# filters and allele table each Apply filters with (and keeps every row).
+# filters and allele table each Apply filters with (and keeps every row); notify()
+# records each message's text and type.
 # h$load(name) loads session_filters ("s1") or other_sessions[[name]], each also
-# written as the session's filters.tsv; h$applied(), h$ticked(), h$drawn() and
-# h$filtered() return what was recorded since their last call (h$drawn(): the
-# last count drawn per sample); h$provenance() what the last load passed to
+# written as the session's filters.tsv; h$applied(), h$ticked(), h$drawn(),
+# h$filtered() and h$messages() return what was recorded since their last call
+# (h$drawn(): the last count drawn per sample); h$restored() the values last put
+# in the inputs; h$provenance() what the last load passed to
 # notify_session_provenance(); h$status() the status line next to Apply;
 # h$store is the shared store, h$session_dir(name) a session's directory.
 # saved_presets: pre-saved filters in the working dir.
@@ -47,6 +49,8 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
   drawn <- character()
   filtered <- list()
   provenance <- list()
+  messages <- list()
+  restored <- NULL
   label <- function(params) {
     for (f in c(list(session_filters), other_sessions)) {
       if (identical(params, modifyList(presets$Reset_all, f))) return("session")
@@ -55,7 +59,10 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
     if (length(hit) > 0) hit[1] else "other"
   }
   local_mocked_bindings(
-    update_filters_params = function(search_params, session) applied <<- c(applied, label(search_params)),
+    update_filters_params = function(search_params, session) {
+      applied <<- c(applied, label(search_params))
+      restored <<- search_params
+    },
     updateCheckboxGroupInput = function(session, inputId, label = NULL, choices = NULL, selected = NULL, ...) {
       ticked[[length(ticked) + 1]] <<- list(id = inputId, selected = as.character(selected))
     },
@@ -64,8 +71,11 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
       shiny::radioButtons(inputId, label, choices = choices, selected = selected, ...)
     },
     puzzlecore_variant_filter = function(snv_data, sv_data, snv_filters, sv_filters, allele_tab, ...) {
-      filtered[[length(filtered) + 1]] <<- list(snv_filters = snv_filters, allele_tab = allele_tab)
+      filtered[[length(filtered) + 1]] <<- list(snv_filters = snv_filters, sv_filters = sv_filters, allele_tab = allele_tab)
       list(snv = snv_data, sv = sv_data)
+    },
+    notify = function(ui, ..., type = "default") {
+      messages[[length(messages) + 1]] <<- list(text = as.character(ui), type = type)
     },
     load_session_data = function(input, session_name, ...) {
       list(filters = other_sessions[[session_name]] %||% session_filters, flags = list(SNV = NULL, SV = NULL))
@@ -90,6 +100,8 @@ with_preset_module <- function(session_filters, steps, other_sessions = list(), 
         ticked = function() { out <- ticked; ticked <<- list(); out },
         drawn = function() { output$allele_ui; out <- drawn; drawn <<- character(); out },
         filtered = function() { out <- filtered; filtered <<- list(); out },
+        messages = function() { out <- messages; messages <<- list(); out },
+        restored = function() restored,
         provenance = function() provenance,
         status = function() output$num_variants_after_filtering,
         store = store,
@@ -444,5 +456,107 @@ test_that("Apply after a load filters with the inputs on screen", {
     expect_identical(f[[1]]$snv_filters$revel_value, 0.7)
     expect_identical(shiny::isolate(h$store$last_applied$source), "filter_tab")
     expect_identical(h$status(), "Filtered SNV: 1 / 1; SV: 1 / 1")
+  })
+})
+
+# ---- Filter-key warnings -------------------------------------------------------
+# A session load and a saved-filter pick check the file's own keys: unknown,
+# renamed and retired keys are each shown once as a warning that stays, prefixed
+# with where they came from. A renamed key keeps its value: it replaces Reset's
+# value of its current key, on screen and in the load's Apply.
+
+key_problems <- list(Inheritance = "Dominant/De Novo", SNV_Revel = "0.5", SV_Inheritance = "Homozygous Recessive",
+                     SV_gnomADv4_AF = "0.001")
+key_problem_texts <- function(source) sort(paste0(source, ": ", c(
+  "Filter key 'SV_Inheritance' has no effect and was ignored; SVs use the shared 'Inheritance' key.",
+  "Filter key 'SV_gnomADv4_AF' is deprecated; rename it to 'SV_SVlog_gnomAD_AF'.",
+  "Filter key(s) not recognised and ignored: 'SNV_Revel'.")))
+texts_of <- function(messages, type) {
+  sort(vapply(Filter(function(m) identical(m$type, type), messages), `[[`, "", "text"))
+}
+
+test_that("a session load shows its file's key problems once each, and a renamed key keeps its value", {
+  with_preset_module(key_problems, function(session, h) {
+    h$messages()
+    h$load()
+    expect_identical(texts_of(h$messages(), "warning"), key_problem_texts("Session 's1'"))
+    f <- h$filtered()
+    expect_length(f, 1)
+    expect_identical(f[[1]]$sv_filters$svlog_gnomad_af, 0.001)
+    # the gnomAD-SV AF box gets the file's value, once
+    expect_identical(h$restored()$SV_SVlog_gnomAD_AF, "0.001")
+    expect_false("SV_gnomADv4_AF" %in% names(h$restored()))
+    # the load box does not call the renamed key unset
+    expect_false(grepl("SV_SVlog_gnomAD_AF", h$provenance()$note, fixed = TRUE))
+  })
+})
+
+test_that("a GUI-saved session with the renamed key: the load applies the file's own filter", {
+  complete <- modifyList(bundled_presets(preset_load_vep())$Reset_all, session_with_preset)
+  names(complete)[names(complete) == "SV_SVlog_gnomAD_AF"] <- "SV_gnomADv4_AF"
+  complete$SV_gnomADv4_AF <- "0.001"
+  with_preset_module(complete, function(session, h) {
+    h$load()
+    last <- shiny::isolate(h$store$last_applied)
+    file_filter <- puzzleapp:::session_filter_fingerprint(file.path(h$session_dir("s1"), "filters.tsv"),
+                                                         shiny::isolate(shiny::reactiveValuesToList(h$store)))
+    expect_identical(last$filter$resolved_hash, file_filter$resolved_hash)
+    expect_identical(h$provenance(), list(applied_hash = last$filter$resolved_hash, note = ""))
+    expect_identical(texts_of(h$messages(), "warning"),
+                     "Session 's1': Filter key 'SV_gnomADv4_AF' is deprecated; rename it to 'SV_SVlog_gnomAD_AF'.")
+  })
+})
+
+test_that("a session whose filter cannot be read shows the error once, from the load's Apply", {
+  with_preset_module(list(Inheritance = "Dominant/De Novo", SNV_N_Cohort_max = "abc"), function(session, h) {
+    h$messages()
+    h$load()
+    expect_identical(texts_of(h$messages(), "error"),
+                     "Filter key 'SNV_N_Cohort_max' must be a whole number >= 0 (got 'abc').")
+    expect_length(h$filtered(), 0)
+  })
+})
+
+test_that("picking a saved filter shows its key problems once each, and a renamed key fills its box", {
+  with_preset_module(session_with_preset, saved_presets = list(key_problems = key_problems), function(session, h) {
+    h$messages()
+    session$setInputs(pre_saved_filters = "key_problems")
+    expect_identical(texts_of(h$messages(), "warning"), key_problem_texts("Filter 'key_problems'"))
+    expect_identical(h$restored()$SV_SVlog_gnomAD_AF, "0.001")
+    expect_false("SV_gnomADv4_AF" %in% names(h$restored()))
+  })
+})
+
+test_that("picking a saved filter that cannot be read says so, as nothing else will", {
+  with_preset_module(session_with_preset, saved_presets = list(bad_count = list(SNV_N_Cohort_max = "abc")),
+                     function(session, h) {
+    h$messages()
+    session$setInputs(pre_saved_filters = "bad_count")
+    expect_identical(texts_of(h$messages(), "error"),
+                     "Filter 'bad_count': Filter key 'SNV_N_Cohort_max' must be a whole number >= 0 (got 'abc').")
+  })
+})
+
+test_that("clean files show no key pop-ups: a GUI-saved session and the bundled pre-saved filters", {
+  presets <- bundled_presets(preset_load_vep())
+  with_preset_module(modifyList(presets$Reset_all, session_with_preset), function(session, h) {
+    h$load()
+    for (name in names(presets)) {
+      session$setInputs(pre_saved_filters = "")
+      session$setInputs(pre_saved_filters = name)
+    }
+    m <- h$messages()
+    expect_length(texts_of(m, "error"), 0)
+    expect_false(any(grepl("Filter key", texts_of(m, "warning"), fixed = TRUE)))
+  })
+})
+
+test_that("Apply on the Filter tab, whose table comes from the inputs, gives no key warnings", {
+  with_preset_module(session_with_preset, function(session, h) {
+    h$messages()
+    expect_no_warning(session$setInputs(inher = "Dominant/De Novo", save_panelapp_hpo = FALSE, btn_apply_filters = 1),
+                      message = "Filter key")
+    expect_length(h$filtered(), 1)
+    expect_false(any(grepl("Filter key", vapply(h$messages(), `[[`, "", "text"), fixed = TRUE)))
   })
 })
