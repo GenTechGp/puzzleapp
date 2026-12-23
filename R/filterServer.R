@@ -612,14 +612,14 @@ selectFiltersServer <- function(id, shared_store, shared_rx) {
     })
 
     observeEvent(input$btn_save_filters, {
-      req(input$filters_save_name)
       file_path <- shared_store$work_dir
       if (is.null(file_path) || file_path == "") {
         notify("Work directory not set. Cannot save filters.", type = "error")
         return()
       }
       file_path <- file.path(file_path, saved_filters)
-      save_filters(input, phenos(), file_path, shared_store$samples, shared_store$sticky_work_dir)
+      # an empty or invalid name, or a failed write: save_filters() showed the error
+      if (!save_filters(input, phenos(), file_path, shared_store$samples, shared_store$sticky_work_dir)) return()
       update_filters_dropdowns(session, shared_store, saved_filters)
       notify(sprintf("Filters saved as '%s'.", input$filters_save_name), type = "message")
     })

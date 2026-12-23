@@ -439,6 +439,22 @@ valid_session_name <- function(name) {
     !grepl("[/\\\\]", name) && !startsWith(name, ".")
 }
 
+# Filter names (FEAT-02): the name typed for "Save filter" on the Filter tab,
+# which becomes <name>.tsv in saved_filters, and the stem of a Combined Filter
+# row (<stem>.tsv). Both are checked with valid_filter_name() and refused with
+# FILTER_NAME_RULE, never rewritten. A letter or digit first rules out hidden
+# files; no "/" or "\" keeps the file in its folder; no spaces or & | - ( ) !
+# keeps the name an operand of a Combined Filter expression. Case-sensitive.
+FILTER_NAME_PATTERN <- "^[A-Za-z0-9][A-Za-z0-9_.]*$"
+FILTER_NAME_RULE <- "A filter name starts with a letter or digit and then uses only letters, digits, '_' and '.' (letters A-Z or a-z, no spaces)."
+
+# TRUE when stem is one string that follows FILTER_NAME_RULE. useBytes: A-Z and
+# a-z are the ASCII letters in every locale.
+valid_filter_name <- function(stem) {
+  is.character(stem) && length(stem) == 1 && !is.na(stem) &&
+    grepl(FILTER_NAME_PATTERN, stem, useBytes = TRUE)
+}
+
 # ---------------------------------------------------------------------------
 # Flagged rows (PRIORITY / NOTES) in saved sessions
 # ---------------------------------------------------------------------------
@@ -641,24 +657,34 @@ save_session_data <- function(input, session_name, sessions_dir, snvs_data, svs_
   TRUE
 }
 
+# Save the Filter tab's values as <input$filters_save_name>.tsv in file_path
+# (the work dir's saved_filters folder, created if missing). A name that breaks
+# FILTER_NAME_RULE is refused before anything is created or written.
+# Returns TRUE when saved; otherwise shows an error and returns FALSE.
 save_filters <- function(input, phenos, file_path, samples, sticky) {
-  filter_save_name <- input$filters_save_name
+  name <- input$filters_save_name
+  fail <- function(why) {
+    log_error(sprintf("[filtServer] Filters not saved: %s", why))
+    notify(sprintf("Filters not saved: %s", why), type = "error", duration = NULL)
+    FALSE
+  }
+  if (!valid_filter_name(name)) {
+    given <- is.character(name) && length(name) == 1 && !is.na(name) && nzchar(name)
+    return(fail(paste(if (given) sprintf("'%s' is not a valid name.", name) else "type a name.", FILTER_NAME_RULE)))
+  }
   filters_dt <- capture_filters(input, phenos, samples, flag_save_samples=TRUE, flag_save_hpo_panelapp=TRUE, flag_save_presaved_filter=FALSE)
 
-  file_path <- create_safe_dir(file_path, sticky = sticky)
+  create_safe_dir(file_path, sticky = sticky)
+  if (!dir.exists(file_path)) return(fail(sprintf("cannot create the folder %s.", file_path)))
 
-  # file_name = file_path + filter_save_name + .tsv
-  file_name <- file.path(file_path, paste0(filter_save_name, ".tsv"))
-  # add Label as the first row
-  # try fwrite and catch errors
-  tryCatch({
+  file_name <- file.path(file_path, paste0(name, ".tsv"))
+  written <- tryCatch({
     fwrite(filters_dt, file = file_name, sep = "\t", quote = FALSE, col.names = FALSE)
-  }, error = function(e) {
-    log_error(sprintf("[filtServer] Failed to save filters: %s", e$message))
-    notify(sprintf("Failed to save filters: %s", e$message), type = "error")
-    return(NULL)
-  })
-
+    TRUE
+  }, error = function(e) conditionMessage(e))
+  if (!isTRUE(written)) return(fail(written))
+  log_info(sprintf("[filtServer] Filters saved: %s", file_name))
+  TRUE
 }
 
 delete_filters <- function(filter_name, file_path) {
